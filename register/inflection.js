@@ -19,6 +19,16 @@ function mention(noun,prep,again) {
   return prep?prep+(prep==='מ'?'':' ')+full:full;
 }
 
+// Field requests come from a lexical frame, never a test on the name
+// of a sort. An introduction can use an indefinite topic. Its later
+// mentions, like ordinary verb complements, refer to the same binder.
+export function fieldForm(noun,request,introducing=false){
+  if(!noun||!Object.hasOwn(same,noun.agreement))return null;
+  if(request==='topic'&&introducing)return noun.text;
+  const prep=request==='topic'||request==='definite'?'':request;
+  return mention(noun,prep,false);
+}
+
 // Resolve the argument contract before selecting a verb. A fixed piece
 // belongs to the predicate. It can never fill an argument position.
 export function inflect(entry,fields,nouns,negative,{relative=false}={}) {

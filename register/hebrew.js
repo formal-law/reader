@@ -1,11 +1,11 @@
 import {escape as esc, name, clausePlan, relativeSubject} from './structure.js';
-import {occurrence,template,labelled} from './atom.js';
+import {occurrence,template,labelled,conclusion} from './atom.js';
 import {declarations} from './declarations.js';
 import {vocabulary} from './vocabulary.js';
 import {boundedValue,tablePlan,membership,description} from './plan.js';
 import {describe,describeValue} from './descriptions.js';
 import {dateLiteral,limits,literal,comparison} from './measurements.js';
-import {inflect,classify,identityWords} from './inflection.js';
+import {inflect,classify,identityWords,fieldForm} from './inflection.js';
 import {form, html, matchesClause, cue} from './layout.js';
 
 const spaced = s => s.replaceAll('_',' ').replace(/([א-ת])([0-9]{4})(?![0-9])/gu,'$1 $2');
@@ -64,8 +64,8 @@ function groupList(kind, lead, items) {
   return form(kind,[cue(lead),':',...list(items)]);
 }
 
-function checkedSentence(r,lex) {
-  const body=sentence(r,lex);
+function checkedSentence(r,lex,conclusions=false) {
+  const body=sentence(r,lex,false,conclusions);
   return body&&matchesClause(body,r.clauses[0])?body:null;
 }
 export function reading(r,lex,register,annotate) {
@@ -75,6 +75,35 @@ export function reading(r,lex,register,annotate) {
 
 function reference(type,v,labelled){
   return labelled?type+' '+v.replaceAll('_',' ')+(/^[א-ת]$/.test(v)?'׳':''):type;
+}
+// The list after "regarding" names the heading fields, including those
+// not repeated in an individual condition. Never give these positions to
+// a local witness.
+function fieldName(text,i){
+  return '<span data-heading-field="'+i+'">'+name(text)+'</span>';
+}
+
+// A final modifier or an internal connective could take the "if" of
+// the outer sentence. Keep such claims separate.
+function simple(parts){
+  const text=parts.map(p=>typeof p==='string'?p:p.text??p.parts.join('')).join(' ');
+  return !/[,:;()]/u.test(text)&&!/(^|\s)(או|וגם|וכן|אם|אלא|למעט|ובלבד)(\s|$)/u.test(text);
+}
+
+// Use the same positive frame on either side of a definition. In the
+// conclusion all participants must be introduced, never inherited from
+// a neighbouring clause, a local witness or a particular record.
+function introduce(r,lex,refs){
+  const entry=lex.word(r.name);
+  if(!entry||entry.statement||!r.roles.length||
+     JSON.stringify(lex.lookup(r.name)?.roles)!==JSON.stringify(r.roles))return null;
+  const nouns=r.roles.map(([,sort],i)=>lex.noun(sort,refs[i],refs[i]!==lex.sort(sort)));
+  function apply(words,kind){
+    return words&&simple(words.parts)?conclusion(r,words,lex.wording(r.name,kind)):null;
+  }
+  if(entry.verb)return apply(inflect(entry.verb,r.roles,nouns,false),'verb');
+  if(entry.pattern)return apply(template(entry.pattern,refs,(i,request)=>fieldForm(nouns[i],request,true)),'pattern');
+  return nouns.length===1?apply(classify(entry,nouns[0],false),'class'):null;
 }
 
 // A lexical name describes a constant of one sort. Keep its original
@@ -91,7 +120,7 @@ function member(lex,sort,value,{quote=false}={}){
 
 // The caller retains the label and position of each ground. No partial
 // clauses are registered if one branch requires the explicit printer.
-export function groundSentences(r,lex,{tables=false}={}) {
+export function groundSentences(r,lex,{tables=false,conclusions=false}={}) {
   if(r.coverage||r.clauses.length<2)return null;
   const types=r.roles.map(([,s])=>lex.sort(s));
   const values=r.clauses.map(c=>{
@@ -123,13 +152,15 @@ export function groundSentences(r,lex,{tables=false}={}) {
   }
   const labels=r.roles.map(([v],i)=>reference(types[i],v,labelled.has(types[i])));
   const table=tables&&tablePlan(plans);
-  const branches=plans.map(p=>realize(r,lex,p,true,labelled,table));
+  const branches=plans.map(p=>realize(r,lex,p,{conditionOnly:true,labelledTypes:labelled,table}));
   if(branches.some(branch=>!branch))return null;
   if(table){
     const headings=table.columns.map(c=>labels[c.slot]+(c.test==='='?'':' ('+limits[c.test]+')'));
     return {lead:'די בהתאמה לשורה אחת בטבלה',headings,items:branches};
   }
-  const scope=!labels.length||labels.length===1&&labels[0]==='מקרה'?'':'לעניין '+join(labels.map(name),'ו')+', ';
+  const subject=conclusions&&introduce(r,lex,labels);
+  if(subject)return {conclusion:subject,lead:'אם מתקיימת לפחות אחת מהחלופות שלהלן',items:branches};
+  const scope=!labels.length||labels.length===1&&labels[0]==='מקרה'?'':'לעניין '+join(labels.map(fieldName),'ו')+', ';
   return {lead:scope+'די באחת מהחלופות שלהלן',items:branches};
 }
 
@@ -169,25 +200,27 @@ export function definition(r,lex,register,annotate,options){
     const local={...head,clauses:[guard]};
     const plan=clausePlan(local,lex.lookup,lex.types.comparable);
     if(!plan)return null;
-    coverage=realize(local,lex,{...plan,frame:'explicit'},true);
+    coverage=realize(local,lex,{...plan,frame:'explicit'},{conditionOnly:true});
     if(!coverage||!matchesClause(coverage,guard))return null;
   }
-  const groups=checkedGroups(head,lex,options);
-  const clause=groups?null:checkedSentence(head,lex);
+  const conclusions=!!options?.conclusions&&!r.coverage;
+  const groups=checkedGroups(head,lex,{...options,conclusions});
+  const clause=groups?null:checkedSentence(head,lex,conclusions);
   if(!groups&&!clause)return null;
   return {
+    conclusion:groups?.conclusion??clause?.conclusion,
     coverage:coverage&&html(coverage,(n,env,o)=>register(n,env,{...o,coverage:true})),
     groups:groups&&renderGroups(groups,register,annotate),
     text:clause&&html(clause,register,annotate)
   };
 }
 
-export function sentence(r,lex,conditionOnly=false) {
+export function sentence(r,lex,conditionOnly=false,conclusions=false) {
   const plan=clausePlan(r,lex.lookup,lex.types.comparable);
-  return plan&&realize(r,lex,plan,conditionOnly);
+  return plan&&realize(r,lex,plan,{conditionOnly,conclusions});
 }
 
-function realize(r,lex,plan,conditionOnly,labelledTypes=new Set(),table=null){
+function realize(r,lex,plan,{conditionOnly=false,labelledTypes=new Set(),table=null,conclusions=false}){
   const {tree,env,clause,bindings}=plan;
   const shared=plan.frame==='shared', bound=plan.frame==='explicit';
   const types=bindings.map(b=>lex.sort(b.sort));
@@ -285,8 +318,7 @@ function realize(r,lex,plan,conditionOnly,labelledTypes=new Set(),table=null){
     return x.op==='not'?form('not',[before,atom,after]):atom;
   }
   function fill(x,pattern){
-    const args=names(x).map(ref=>bound&&ref==='אדם'?'אדם זה':ref);
-    return template(pattern,args);
+    return template(pattern,names(x),(i,request)=>fieldForm(nounFor(x.args[i]),request));
   }
   // A sentence about the heading context cannot stand for a witness,
   // a constant or one of two visible contexts of the same sort.
@@ -313,13 +345,23 @@ function realize(r,lex,plan,conditionOnly,labelledTypes=new Set(),table=null){
     let width=0;
     for(const part of x.parts){
       const phrase=statement(part)?.[part.op==='not'?'negative':'positive'];
-      if(!phrase||/[,:()]/u.test(phrase)||/(^| )(או|וגם|וכן|אם|אלא|למעט|ובלבד)( |$)/u.test(phrase))return null;
+      if(!phrase||!simple([phrase]))return null;
       width+=phrase.length;
     }
     if(width>110)return null;
     const words=x.parts.map(t=>assertion(t));
     const connective=x.op==='or'?' או ':' וכן ';
     return form(x.op,sequence(words,cue(connective),x.op==='or'?cue(connective):', '));
+  }
+  // Two finite assertions can form one sentence while keeping both
+  // sets of arguments. Never turn part of a quoted label into a join.
+  function pair(x){
+    if(x!==tree||x.parts.length!==2||x.parts.some(y=>y.op!=='call'))return null;
+    const atoms=x.parts.map(point);
+    if(atoms.some(a=>!a.realized||!['class','verb','pattern'].includes(a.origin.wording.kind)||
+      !simple(a.parts)))return null;
+    const size=atoms.flatMap(a=>a.parts).map(p=>typeof p==='string'?p:p.parts.join('')).join(' ').length;
+    return size<=110?form(x.op,[atoms[0],cue(x.op==='or'?' או ':' וכן '),atoms[1]]):null;
   }
   function condition(x){
     const statement=assertion(x,true);
@@ -448,7 +490,7 @@ function realize(r,lex,plan,conditionOnly,labelledTypes=new Set(),table=null){
     }
     if(x.op==='compare')return comparison(x,refs,lex,aggregate);
     if(x.parts){
-      const short=choice(x)??coordinated(x)??inline(x);
+      const short=choice(x)??coordinated(x)??inline(x)??pair(x);
       if(short)return short;
       const bare=y=>y.op==='not'&&y.call&&!word(y)?.verb&&!word(y)?.personNoun&&
         !word(y)?.negative&&!word(y)?.adjective&&!word(y)?.classNoun;
@@ -474,6 +516,7 @@ function realize(r,lex,plan,conditionOnly,labelledTypes=new Set(),table=null){
       // Do not silently share a tuple when a reviewed direction no longer fits.
       return premise(x,explicit(x),'',cue(' אינו מתקיים'));
     }
+    const pattern=word(x)?.[x.op==='not'?'negativePattern':'pattern'];
     if(!shared&&x.slots.length){
       const args=names(x);
       if(!x.call)return identity(x);
@@ -482,12 +525,14 @@ function realize(r,lex,plan,conditionOnly,labelledTypes=new Set(),table=null){
         const subject=args[0]==='אדם'?'האדם':args[0];
         return premise(x,{parts:[{position:0,text:subject},x.op==='not'?'אינו':'הוא',word(x).personNoun]},'','','class');
       }
-      const pattern=word(x)?.[x.op==='not'?'negativePattern':'pattern'];
-      if(pattern)return premise(x,fill(x,pattern),'','','pattern');
+      const words=pattern&&fill(x,pattern);
+      if(words)return premise(x,words,'','','pattern');
       if(bound)return premise(x,explicit(x),'',cue(' אינו מתקיים'));
       return about(x);
     }
     if(phrase(x))return premise(x,phrase(x),'','','phrase');
+    const words=pattern&&fill(x,pattern);
+    if(words)return premise(x,words,'','','pattern');
     if(word(x)?.personNoun)return premise(x,(x.op==='not'?'אינו ':'הוא ')+word(x).personNoun,'','','class');
     const text=lex.term(x.call[1]);
     if(x.op!=='not')return condition(x);
@@ -496,7 +541,10 @@ function realize(r,lex,plan,conditionOnly,labelledTypes=new Set(),table=null){
     return premise(x,'״'+text+'״','התנאי ',cue(' אינו מתקיים'));
   }
 
-  const wrap=(...parts)=>form('clause',parts,{bindings:plan.bindings});
+  // Membership tables supply a noun phrase, not an "if" condition.
+  const subject=conclusions&&!conditionOnly&&!table&&tree.op!=='equal'&&!membership(tree)&&
+    introduce(r,lex,refs.slice(0,r.roles.length));
+  const wrap=(...parts)=>form('clause',parts,{bindings:plan.bindings,conclusion:subject||undefined});
   if(table){
     const columns=table.columns.length;
     const cells=tree.parts.slice(0,columns).map(t=>{
@@ -541,21 +589,22 @@ function realize(r,lex,plan,conditionOnly,labelledTypes=new Set(),table=null){
         groupList('and',intro('and'),[...prefix.map(point),statement,...suffix.map(point)]);
       // A bound may constrain only part of a heading. Keep every role
       // of that heading visible even when a value needs no repetition.
-      const scope=range&&!conditionOnly&&r.roles.length&&
+      const scope=range&&!conditionOnly&&!subject&&r.roles.length&&
         !(r.roles.length===1&&types[0]==='מקרה'&&lex.statement(r.name))?
-        'לעניין '+join(refs.slice(0,r.roles.length).map(name),'ו')+', ':'';
+        'לעניין '+join(refs.slice(0,r.roles.length).map(fieldName),'ו')+', ':'';
       return {...wrap(scope+start,text),witnessSlot:slot};
     }
-    const scope=join(refs.slice(0,r.roles.length).map(name),'ו');
+    const scope=join(refs.slice(0,r.roles.length).map(fieldName),'ו');
     if(tree.op==='compare'&&!clause.witnesses.length&&plan.bindings.every(b=>b.uses.length))
       return wrap(start,point(tree));
     const witnesses=refs.slice(r.roles.length,env.length);
     const binder=witnesses.length?'יש '+join(witnesses.map(name),'ו')+
       (tree.parts&&witnesses.length===1&&witnesses[0]==='אדם'?' שלגביו ':' כך ש'):'';
     const contextOnly=r.roles.length===1&&types[0]==='מקרה'&&!separate.has(0)&&lex.statement(r.name);
-    return wrap((scope&&!conditionOnly&&!contextOnly?'לעניין '+scope+', ':'')+start+binder,point(tree));
+    return wrap((scope&&!conditionOnly&&!subject&&!contextOnly?'לעניין '+scope+', ':'')+start+binder,point(tree));
   }
   if(conditionOnly)return wrap(point(tree));
+  if(subject)return wrap('אם ',point(tree));
 
   if(shared){
     const action=tree.parts?coordinated(tree):finite(tree);
@@ -583,16 +632,16 @@ function realize(r,lex,plan,conditionOnly,labelledTypes=new Set(),table=null){
     }
   }
 
-  const labels=refs;
-  const scope=join(labels.map(name),'ו');
+  const labels=refs.slice(0,r.roles.length);
+  const scope=join(labels.map(fieldName),'ו');
   if(!r.roles.length||r.roles.length===1&&labels[0]==='מקרה')return wrap('אם ',point(tree));
   if(!shared&&forms?.actor&&tree.parts){
     const [subject,...others]=labels;
-    const about=join(others.map(name),'ול');
+    const about=join(others.map((label,i)=>fieldName(label,i+1)),'ול');
     const quantifier=tree.op==='or'?'לפחות אחד מאלה':'כל אלה';
     const verb=tree.op==='or'?'מתקיים':'מתקיימים';
     const pronoun=forms.gender==='f'?'לגביה':'לגביו';
-    return wrap(name(subject)+' ש',groupList(tree.op,verb+' '+pronoun+', ביחס ל'+about+', '+quantifier,
+    return wrap(fieldName(subject,0)+' ש',groupList(tree.op,verb+' '+pronoun+', ביחס ל'+about+', '+quantifier,
       tree.parts.map(y=>point(y))));
   }
   return wrap('לעניין '+scope+', אם ',point(tree));

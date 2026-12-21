@@ -294,6 +294,28 @@ where to consult the clauses. Elsewhere a provider supplies the answer
 about that tuple. The older body-only functions decline a guarded rule.
 No links are registered until all branches and the guard have been checked.
 
+Enable `options.conclusions` if the host can print a structured heading.
+An optional `conclusion` uses the same positive verb, classification or
+phrase pattern as a call. Its `parts` are strings and mentions in reading
+order. Escape the strings and each mention's `text` for HTML and join
+with `separator`. A mention identifies its zero-based `position` in the
+signature, `variable` and `sort`. Use that position to find the binder in
+the occurrence index. Each declared field must appear exactly once.
+A heading introduces fields, so it adds no call to the rule. Guards,
+membership lists and tables retain their own introductions. An explicit
+list after לעניין marks each name with `data-heading-field` using the
+same positions. Local variables never acquire these markers.
+
+In a full Hebrew `pattern` or `negativePattern`, a slot can request a
+form from the noun vocabulary. For instance, `{p:topic} הגיש בקשה {c:ל}`
+can introduce אדם and later resume it as האדם. The committee ועדה
+appears as לוועדה. Use `definite` for a definite noun in either position.
+Prepositions and את belong to the whole mention. A label such as אדם ב׳
+already identifies its referent and gets no article. An unavailable
+form disables the phrase. Bare slots retain the printed role name.
+The [conclusion checks](register/check-conclusions.mjs) swap field
+order, damage links, change noun features and test separate grounds.
+
 `applies` selects one labelled ground, whose identity reaches the inspector
 as `origin.appliedGround`. `across` retains the quantifier, the source cells
 or whole-record scope, and each ordered pair of reports. `origin.purpose`

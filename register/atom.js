@@ -41,10 +41,12 @@ export function occurrence(node,wording,plan,references){
 // A relative, noun or count can realize one argument in its binder.
 export function compilePattern(pattern,fields,columns,subject){
   if(typeof pattern!=='string')return null;
-  const literals=[],refs=subject===undefined?[]:[subject];
+  const literals=[],requests=[],refs=subject===undefined?[]:[subject];
   let start=0;
   for(const match of pattern.matchAll(/\{([^{}]+)\}/gu)){
-    const ref=match[1];
+    const [ref,request,...rest]=match[1].split(':');
+    if(!ref||rest.length||request===''||request!==undefined&&subject!==undefined)return null;
+    requests.push(request);
     refs.push(/^[0-9]+$/.test(ref)?Number(ref):ref);
     literals.push(pattern.slice(start,match.index));
     start=match.index+match[0].length;
@@ -54,14 +56,44 @@ export function compilePattern(pattern,fields,columns,subject){
   const order=argumentOrder(fields,refs,columns);
   if(!order)return null;
   const implicit=subject===undefined?undefined:order.shift();
-  return {literals,order,implicit};
+  return {literals,order,implicit,requests};
 }
 
-export function template({literals,order,implicit},args){
+export function template({literals,order,implicit,requests},args,realize){
   const parts=implicit===undefined?[]:[{position:implicit,text:''}];
-  order.forEach((position,i)=>parts.push(literals[i],{position,text:args[position]}));
+  for(const [i,position] of order.entries()){
+    const request=requests?.[i];
+    const text=request===undefined?args[position]:realize?.(position,request);
+    if(!text)return null;
+    parts.push(literals[i],{position,text});
+  }
   parts.push(literals.at(-1));
   return {parts,separator:'',implicit};
+}
+
+// A declaration introduces roles. It is never a recursive call to the
+// predicate it defines. Keep the order of mention separate from that
+// of the signature, and require a visible expression for every field.
+export function conclusion(row,words,wording){
+  if(!words||words.implicit!==undefined||!row.roles.length)return null;
+  const parts=words.parts.map(p=>{
+    if(typeof p==='string')return p;
+    const [variable,sort]=row.roles[p.position]??[];
+    return {position:p.position,text:p.text,variable,sort};
+  });
+  const result={name:row.name,parts,wording,separator:words.separator??' ',syntax:words.syntax};
+  return matchesConclusion(result,row)?result:null;
+}
+
+export function matchesConclusion(phrase,row){
+  if(!phrase||row.name!==phrase.name)return false;
+  const roles=phrase.parts.filter(p=>typeof p!=='string').toSorted((a,b)=>a.position-b.position);
+  const seen=new Set();
+  return roles.length===row.roles.length&&roles.every(({position,text,variable,sort},i)=>{
+    if(position!==i||typeof text!=='string'||!text.trim()||seen.has(text))return false;
+    seen.add(text);
+    return variable===row.roles[i][0]&&sort===row.roles[i][1];
+  });
 }
 
 // Label and arguments are data, so never parse braces in them as syntax.
