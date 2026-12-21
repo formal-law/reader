@@ -1,6 +1,6 @@
 import {escape as esc, name, clausePlan, relativeSubject} from './structure.js';
 import {occurrence,template,labelled} from './atom.js';
-import {boundedValue} from './plan.js';
+import {boundedValue,tablePlan} from './plan.js';
 import {inflect} from './inflection.js';
 import {form, html, matchesClause, cue} from './layout.js';
 
@@ -40,9 +40,11 @@ export function lexicon(doc,dict={},analyzeKeys) {
     if(!Object.hasOwn(dict.values??{},s)||!Object.hasOwn(dict.values[s],value))return null;
     return {...dict.values[s][value],labelled:true};
   };
+  const digits=(sort,value)=>dict.groupDigits?.includes(sort)&&/^-?[1-9][0-9]{3,}$/.test(value)?
+    value.replace(/\B(?=(?:[0-9]{3})+(?![0-9]))/g,','):value;
   const calendar=s=>dict.calendar?.includes(s)===true;
   const unique=(id,slot)=>keys?.forRelation(id).find(f=>f.value===slot&&f.total);
-  return {term,sort,noun,proper,frame,calendar,unique,lookup:k=>lookup.get(k)};
+  return {term,sort,noun,proper,digits,frame,calendar,unique,lookup:k=>lookup.get(k)};
 }
 
 // Only negate a finite verb directly when its scope is unambiguous.
@@ -77,7 +79,7 @@ function reference(type,v,labelled){
 
 // The caller retains the label and position of each ground. No partial
 // clauses are registered if one branch requires the explicit printer.
-export function groundSentences(r,lex) {
+export function groundSentences(r,lex,{tables=false}={}) {
   if(r.coverage||r.clauses.length<2)return null;
   const types=r.roles.map(([,s])=>lex.sort(s));
   const values=r.clauses.map(c=>{
@@ -105,19 +107,30 @@ export function groundSentences(r,lex) {
     if(types.includes(type))labelled.add(type);
   }
   const labels=r.roles.map(([v],i)=>reference(types[i],v,labelled.has(types[i])));
-  const branches=plans.map(p=>realize(r,lex,p,true,labelled));
+  const table=tables&&tablePlan(plans);
+  const branches=plans.map(p=>realize(r,lex,p,true,labelled,table));
   if(branches.some(branch=>!branch))return null;
+  if(table){
+    const headings=table.columns.map(c=>labels[c.slot]+(c.test==='='?'':' ('+limits[c.test]+')'));
+    return {lead:'די בהתאמה לשורה אחת בטבלה',headings,items:branches};
+  }
   const scope=!labels.length||labels.length===1&&labels[0]==='מקרה'?'':'לעניין '+join(labels.map(name),'ו')+', ';
   return {lead:scope+'די באחת מהחלופות שלהלן',items:branches};
 }
 
-export function alternatives(r,lex,register,annotate) {
-  const groups=groundSentences(r,lex);
+export function alternatives(r,lex,register,annotate,options) {
+  const groups=groundSentences(r,lex,options);
   if(!groups||!groups.items.every((item,i)=>matchesClause(item,r.clauses[i])))return null;
   return {
-    lead:groups.lead,
-    items:groups.items.map((branch,i)=>html(branch,(node,env,origin)=>
-      register(node,env,{...origin,clause:i}),(piece,text)=>annotate?.(piece,text,i)))
+    lead:groups.lead,headings:groups.headings,
+    items:groups.items.map((branch,i)=>{
+      const render=x=>html(x,(node,env,origin)=>
+        register(node,env,{...origin,clause:i}),(piece,text)=>annotate?.(piece,text,i));
+      if(!groups.headings)return render(branch);
+      const terms=branch.parts[0].parts;
+      const n=groups.headings.length;
+      return {cells:terms.slice(0,n).map(render),condition:terms[n]?render(terms[n]):null};
+    })
   };
 }
 
@@ -126,7 +139,7 @@ export function sentence(r,lex,conditionOnly=false) {
   return plan&&realize(r,lex,plan,conditionOnly);
 }
 
-function realize(r,lex,plan,conditionOnly,labelledTypes=new Set()){
+function realize(r,lex,plan,conditionOnly,labelledTypes=new Set(),table=null){
   const {tree,env,clause,bindings}=plan;
   const shared=plan.frame==='shared', bound=plan.frame==='explicit';
   const types=bindings.map(b=>lex.sort(b.sort));
@@ -283,6 +296,20 @@ function realize(r,lex,plan,conditionOnly,labelledTypes=new Set()){
   }
 
   const wrap=(...parts)=>form('clause',parts,{bindings:plan.bindings});
+  if(table){
+    const columns=table.columns.length;
+    const cells=tree.parts.slice(0,columns).map(t=>{
+      const {slot,sort}=t.left;
+      const value=t.right.value;
+      const date=lex.calendar(sort)&&dateLiteral(value);
+      const number='<bdi dir="ltr" title="'+esc(value)+'">'+esc(lex.digits(sort,value))+'</bdi>';
+      return form('compare',[role(slot),literal(t.right,date||number)],
+        {value:t.test,cell:true});
+    });
+    const rest=tree.parts.slice(columns).map(y=>point(y));
+    if(rest.length)cells.push(rest.length===1?rest[0]:group('and',intro('and'),rest));
+    return wrap(form('and',cells));
+  }
   if(bound){
     const start=conditionOnly?'':'אם ';
     const relative=relativeSubject(plan);
@@ -367,6 +394,7 @@ function realize(r,lex,plan,conditionOnly,labelledTypes=new Set()){
   }
   return wrap('לעניין '+scope+', אם ',point(tree));
 }
+const limits={'<':'קטן ממש מהערך הנקוב','≤':'לכל היותר','=':'','≥':'לפחות','>':'גדול ממש מהערך הנקוב'};
 const tests={'<':'קטן מ־','≤':'אינו עולה על ','=':'שווה ל־','≥':'אינו קטן מ־','>':'גדול מ־'};
 const datePredicate={'<':'חל לפני ','≤':'אינו מאוחר מ־','=':'חל ב־','≥':'אינו מוקדם מ־','>':'חל אחרי '};
 const calendarTests={'<':'לפני ','≤':'לא יאוחר מ־','=':'ביום ','≥':'לא לפני ','>':'אחרי '};

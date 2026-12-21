@@ -201,3 +201,22 @@ Separate grounds can use different local variables, including two
 independent variables with identical names. The heading keeps stable
 labels for its arguments across those grounds. A call receives the
 environment of its own ground only.
+
+### Schedules
+
+A host can opt in with
+`alternatives(rule, lex, register, annotate, {tables:true})`. A regular
+schedule returns `headings` and ordered rows in `items`. Each row has
+`cells` and an optional `condition`, all rendered fragments. If there are
+no headings, items remain the alternative fragments. Keep the row's
+condition next to its cells and associate it with its own ground and source.
+
+`tablePlan` requires at least three alternatives with at least two heading
+fields. Every alternative must start with one literal comparison for
+each field, in the same order and with the same operators. Clause witnesses,
+disjunctions in those positions and changes of field order keep the list
+view. Each cell retains its comparison for inspection even if its operator
+moves into the column heading. The remaining tests are a conjunction on
+that row. Duplicate rows, labels and original order survive. The adapter
+can group digits on explicitly chosen sorts via `groupDigits`, without
+converting the strings to floating point. Run `node register/check-schedule.mjs`.

@@ -145,3 +145,26 @@ export function boundedValue(body,slot){
      test.op!=='compare'||test.left.op!=='role'||test.left.slot!==slot||test.right.op!=='value')return null;
   return {subject,test};
 }
+
+// A schedule is a disjunction of rows. Each row starts with one literal
+// comparison per heading field in a common order. Extra conditions stay
+// within the row. There is no inference about uniqueness or priority.
+export function tablePlan(plans){
+  const first=plans[0];
+  if(plans.length<3||!first||first.env.length<2)return null;
+  const n=first.env.length;
+  let columns=null;
+  for(const p of plans){
+    if(!p||p.clause.witnesses.length||p.env.length!==n||p.tree.op!=='and'||p.tree.parts.length<n)
+      return null;
+    const tests=p.tree.parts.slice(0,n);
+    if(tests.some(t=>t.op!=='compare'||t.left.op!=='role'||t.right.op!=='value'))return null;
+    if(!columns){
+      columns=tests.map(t=>({slot:t.left.slot,test:t.test}));
+      if(new Set(columns.map(c=>c.slot)).size!==n)return null;
+    }
+    if(columns.some(({slot,test},i)=>tests[i].left.slot!==slot||tests[i].test!==test||
+       p.env[slot][0]!==first.env[slot][0]||p.env[slot][1]!==first.env[slot][1]))return null;
+  }
+  return {columns};
+}

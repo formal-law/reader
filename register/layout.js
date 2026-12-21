@@ -81,7 +81,8 @@ export function html(phrase, register, annotate) {
     }
     const inner=piece.slot!==undefined&&['some','every','count'].includes(piece.kind)?
       outer.concat([piece.value]):outer;
-    return piece.parts.map(part=>emit(part,piece,part.indicator===undefined?inner:outer)).join('');
+    const content=piece.parts.map(part=>emit(part,piece,part.indicator===undefined?inner:outer)).join('');
+    return piece.cell?emit(cue(content),piece,outer):content;
   }
   return emit(phrase);
 }
