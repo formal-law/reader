@@ -1,6 +1,7 @@
 import {escape as esc, name, clausePlan, relativeSubject} from './structure.js';
 import {occurrence,template,labelled} from './atom.js';
 import {boundedValue,tablePlan} from './plan.js';
+import {dateLiteral, tests, calendarTests, datePredicate, limits, literal, compare, comparison} from './measurements.js';
 import {inflect} from './inflection.js';
 import {form, html, matchesClause, cue} from './layout.js';
 
@@ -223,6 +224,26 @@ function realize(r,lex,plan,conditionOnly,labelledTypes=new Set(),table=null){
     return bind([cue(chain?'יש צירוף של':exists?'יש':'לכל'),' ',...parts]);
   }
 
+  function aggregate(q){
+    const value=q.locals.map(b=>[b.variable,b.sort]);
+    const amount=q.locals.at(-1).slot;
+    const body=q.body;
+    if(q.op==='count'){
+      const field=body.op==='call'&&word(body)?.counted;
+      const slot=field?.slot-1;
+      const nominal=field&&body.slots[slot]===amount&&body.slots.filter(i=>i===amount).length===1&&
+        !body.slots.includes(null);
+      const parts=nominal?[cue('מספר'),' ',mark(body,fill(body,field.text,slot))]:
+        [cue('מספר הערכים מסוג'),' ',name(refs[amount]),' שעבורם ',point(body)];
+      return form('count',parts,{value:value[0],slot:amount});
+    }
+    const slots=q.locals.map(b=>b.slot);
+    const index=slots.length>1?' לכל צירוף של '+join(slots.map(i=>name(refs[i])),'ו')+
+      ' שעבורו ':' שעבורם ';
+    return form('sum',[cue('סכום הערכים של'),' ',name(refs[amount]),index,point(body)],
+      {value:[value.slice(0,-1),value.at(-1)],slots});
+  }
+
   function point(x,person=false){
     if(x.op==='some'||x.op==='every')return quantified(x);
     if(x.op==='not'&&x.body){
@@ -233,7 +254,7 @@ function realize(r,lex,plan,conditionOnly,labelledTypes=new Set(),table=null){
       }
       return form('not',[cue('התנאי הבא אינו מתקיים'),':',...list([point(x.body)])]);
     }
-    if(x.op==='compare')return comparison(x,refs,lex);
+    if(x.op==='compare')return comparison(x,refs,lex,aggregate);
     if(x.parts){
       const bare=y=>y.op==='not'&&!word(y);
       if(shared&&x.parts.every(bare)){
@@ -393,41 +414,4 @@ function realize(r,lex,plan,conditionOnly,labelledTypes=new Set(),table=null){
     return wrap(subject+' ש',point(tree,true));
   }
   return wrap('לעניין '+scope+', אם ',point(tree));
-}
-const limits={'<':'קטן ממש מהערך הנקוב','≤':'לכל היותר','=':'','≥':'לפחות','>':'גדול ממש מהערך הנקוב'};
-const tests={'<':'קטן מ־','≤':'אינו עולה על ','=':'שווה ל־','≥':'אינו קטן מ־','>':'גדול מ־'};
-const datePredicate={'<':'חל לפני ','≤':'אינו מאוחר מ־','=':'חל ב־','≥':'אינו מוקדם מ־','>':'חל אחרי '};
-const calendarTests={'<':'לפני ','≤':'לא יאוחר מ־','=':'ביום ','≥':'לא לפני ','>':'אחרי '};
-const operations={add:'ועוד',sub:'פחות',mul:'כפול'};
-const months='ינואר פברואר מרץ אפריל מאי יוני יולי אוגוסט ספטמבר אוקטובר נובמבר דצמבר'.split(' ');
-
-function dateLiteral(value){
-  if(!/^[1-9][0-9]{7}$/.test(value))return null;
-  const year=Number(value.slice(0,4)),month=Number(value.slice(4,6)),day=Number(value.slice(6));
-  const date=new Date(Date.UTC(year,month-1,day));
-  if(date.getUTCFullYear()!==year||date.getUTCMonth()!==month-1||date.getUTCDate()!==day)return null;
-  return '<bdi title="'+value+'">'+day+' ב'+months[month-1]+' '+year+'</bdi>';
-}
-
-function literal(x,text){
-  return form('value',[text],{value:x.value});
-}
-function compare(x,left,right,words,space=' '){
-  const operator=words[x.test];
-  return form('compare',[left,space,cue(operator),right],{value:x.test});
-}
-function comparison(x,refs,lex){
-  const {left,right}=x;
-  function quantity(q){
-    if(q.op==='role')return form('role',[name(refs[q.slot])],{slot:q.slot,value:q.source[1]});
-    if(q.op==='value')return literal(q,'<bdi dir="ltr">'+esc(q.value)+'</bdi>');
-    return form(q.op,['(',quantity(q.left),' ',cue(operations[q.op]),' ',quantity(q.right),')']);
-  }
-  if(left.op==='role'&&right.op==='value'&&lex.calendar(left.sort)){
-    const date=dateLiteral(right.value);
-    if(date)return compare(x,quantity(left),literal(right,date),calendarTests);
-  }
-  const result=compare(x,quantity(left),quantity(right),tests);
-  result.parts.unshift('הערך של ');
-  return result;
 }

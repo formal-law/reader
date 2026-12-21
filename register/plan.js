@@ -34,8 +34,25 @@ export function clausePlan(rule,lookup) {
     return ref&&(!sort||ref.sort===sort)?ref:null;
   }
   function quantity(node,scope){
-    const [op,a,b]=node;
+    const [op,a,b,c]=node;
     if(op==='role')return role(node,scope);
+    if(op==='size')return {op,sort:a,source:node};
+    if(op==='measured'&&/^[0-9]+$/.test(a))return {op,value:a,sort:b,source:node};
+    if(op==='count'||op==='sum'){
+      // Count one value per assignment. Sum the last field separately
+      // for each satisfying tuple, even when amounts coincide.
+      const fields=op==='count'?[[a,b]]:a.concat([b]);
+      const locals=[];
+      let inner=scope;
+      for(const [variable,sort] of fields){
+        const next=extend(inner,op,variable,sort);
+        if(!next)return null;
+        locals.push(next.binding);
+        inner=next.inner;
+      }
+      const body=visit(c,inner);
+      return body?{op,locals,body,source:node}:null;
+    }
     if(op==='value'&&/^-?[0-9]+$/.test(a))return {op,value:a,source:node};
     if(!['add','sub','mul'].includes(op))return null;
     const left=quantity(a,scope),right=quantity(b,scope);

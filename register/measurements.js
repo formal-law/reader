@@ -1,0 +1,49 @@
+import {escape as esc, name} from './structure.js';
+import {form, cue} from './layout.js';
+
+export const limits={'<':'קטן ממש מהערך הנקוב','≤':'לכל היותר','=':'','≥':'לפחות','>':'גדול ממש מהערך הנקוב'};
+export const tests={'<':'קטן מ־','≤':'אינו עולה על ','=':'שווה ל־','≥':'אינו קטן מ־','>':'גדול מ־'};
+export const datePredicate={'<':'חל לפני ','≤':'אינו מאוחר מ־','=':'חל ב־','≥':'אינו מוקדם מ־','>':'חל אחרי '};
+export const calendarTests={'<':'לפני ','≤':'לא יאוחר מ־','=':'ביום ','≥':'לא לפני ','>':'אחרי '};
+const operations={add:'ועוד',sub:'פחות',mul:'כפול'};
+const months='ינואר פברואר מרץ אפריל מאי יוני יולי אוגוסט ספטמבר אוקטובר נובמבר דצמבר'.split(' ');
+
+export function dateLiteral(value){
+  if(!/^[1-9][0-9]{7}$/.test(value))return null;
+  const year=Number(value.slice(0,4)),month=Number(value.slice(4,6)),day=Number(value.slice(6));
+  const date=new Date(Date.UTC(year,month-1,day));
+  if(date.getUTCFullYear()!==year||date.getUTCMonth()!==month-1||date.getUTCDate()!==day)return null;
+  return '<bdi title="'+value+'">'+day+' ב'+months[month-1]+' '+year+'</bdi>';
+}
+
+export function literal(x,text){
+  return form('value',[text],{value:x.value});
+}
+export function compare(x,left,right,words,space=' '){
+  const operator=words[x.test];
+  return form('compare',[left,space,cue(operator),right],{value:x.test});
+}
+export function comparison(x,refs,lex,aggregate){
+  const {left,right}=x;
+  function quantity(q){
+    if(q.op==='count'||q.op==='sum')return aggregate(q);
+    if(q.op==='size')return form('size',[cue('מספר הערכים מסוג'),' ',name(lex.sort(q.sort))],{value:q.sort});
+    if(q.op==='measured')return form('measured',['<bdi dir="ltr">'+esc(lex.digits(q.sort,q.value))+'</bdi> ',
+      cue('ביחידות של'),' ',name(lex.sort(q.sort))],{value:[q.value,q.sort]});
+    if(q.op==='role')return form('role',[name(refs[q.slot])],{slot:q.slot,value:q.source[1]});
+    if(q.op==='value')return literal(q,'<bdi dir="ltr">'+esc(q.value)+'</bdi>');
+    return form(q.op,['(',quantity(q.left),' ',cue(operations[q.op]),' ',quantity(q.right),')']);
+  }
+  if(left.op==='role'&&right.op==='value'&&lex.calendar(left.sort)){
+    const date=dateLiteral(right.value);
+    if(date)return compare(x,quantity(left),literal(right,date),calendarTests);
+  }
+  if(left.op==='count'||left.op==='size'){
+    const words={'<':'קטן מ־','≤':'אינו עולה על ','=':'הוא ','≥':'הוא לפחות ','>':'עולה על '};
+    return compare(x,quantity(left),quantity(right),words);
+  }
+  if(left.op==='sum')return compare(x,quantity(left),quantity(right),tests);
+  const result=compare(x,quantity(left),quantity(right),tests);
+  result.parts.unshift('הערך של ');
+  return result;
+}

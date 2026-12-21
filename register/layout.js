@@ -58,6 +58,11 @@ function combine(kind,xs){
   return xs.reduce((left,right)=>[kind,left,right]);
 }
 
+function declarations(node){
+  if(node.kind==='sum')return node.value[0].concat([node.value[1]]);
+  return ['some','every','count'].includes(node.kind)?[node.value]:[];
+}
+
 // Markup may surround several semantic parts. Keep their source order
 // and let only the lexical adapter pick the order inside an atom.
 export function html(phrase, register, annotate) {
@@ -79,8 +84,8 @@ export function html(phrase, register, annotate) {
       }).filter(Boolean).join(piece.separator):piece.text;
       return '<a class="predicate" data-call="'+key+'" href="#call-'+key+'">'+content+'</a>'+(piece.after||'');
     }
-    const inner=piece.slot!==undefined&&['some','every','count'].includes(piece.kind)?
-      outer.concat([piece.value]):outer;
+    const locals=declarations(piece);
+    const inner=locals.length?outer.concat(locals):outer;
     const content=piece.parts.map(part=>emit(part,piece,part.indicator===undefined?inner:outer)).join('');
     return piece.cell?emit(cue(content),piece,outer):content;
   }
@@ -118,12 +123,13 @@ function scoped(phrase){
     if(node.kind==='role'){
       return visible.includes(node.slot)&&bindings[node.slot]?.variable===node.value;
     }
-    if(['some','every','count'].includes(node.kind)){
-      const b=bindings[node.slot];
-      if(!b||seen.has(node.slot)||b.scope!==node.kind||!sameExpression(b.outer,visible)||
-          !sameExpression(node.value,[b.variable,b.sort]))return false;
-      seen.add(node.slot);
-      visible=visible.concat(node.slot);
+    for(const [i,field] of declarations(node).entries()){
+      const slot=node.kind==='sum'?node.slots[i]:node.slot;
+      const b=bindings[slot];
+      if(!b||seen.has(slot)||b.scope!==node.kind||!sameExpression(b.outer,visible)||
+          !sameExpression(field,[b.variable,b.sort]))return false;
+      seen.add(slot);
+      visible=visible.concat(slot);
     }
     return node.parts.every(x=>!x.kind||visit(x,visible));
   }

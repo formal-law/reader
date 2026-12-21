@@ -220,3 +220,18 @@ moves into the column heading. The remaining tests are a conjunction on
 that row. Duplicate rows, labels and original order survive. The adapter
 can group digits on explicitly chosen sorts via `groupDigits`, without
 converting the strings to floating point. Run `node register/check-schedule.mjs`.
+
+### Amounts and populations
+
+A `count` binds a value of one sort inside its condition. The adapter can
+use a lexical `counted` noun with a one-based `slot` and a `text` pattern
+for the remaining positions. For example `{slot:1,text:'בעלי ה{2}'}`
+can label the people counted by a direct call about an account. The
+counted argument must occur once in that position. A different population
+or a compound condition retains the explicit counting scope.
+
+A `sum` keeps the complete ordered list of local bindings. Every satisfying
+tuple contributes its last value once. Distinct tuples with equal amounts
+are still distinct. The renderer also keeps `size`, measured literals and
+all operand order and grouping. `node register/check-quantities.mjs` checks
+these cases, including nested scopes and a change of the amount field.
