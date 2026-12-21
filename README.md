@@ -1,6 +1,6 @@
 # Hereby reader
 
-Run `python3 -B pack_reader.py reader.pyz` to package the offline renderer, then `python3 -B reader.pyz publication.json --out index.html`. Run `python3 -B publish_book.py BOOK --law PATH --out publication.json` to export a book with Hereby. The bundled runtime and renderer come from Hereby revision `52e112a`.
+Run `python3 -B pack_reader.py reader.pyz` to package the offline renderer, then `python3 -B reader.pyz publication.json --out index.html`. Run `python3 -B publish_book.py BOOK --law PATH --out publication.json` to export a book with Hereby. The bundled runtime and renderer come from Hereby revision `e9b962a`.
 
 ## Rule fragments
 
@@ -334,6 +334,16 @@ including those with literal predicate names, separately from whole
 definitions requiring the explicit printer. Neither count measures
 fluency. A checked publication must keep the Hereby rule tree alongside
 its words for this comparison.
+
+The controlled reader can also compose whole provisions from named
+vocabulary, optional noun forms and restricted relative clauses. Its
+[planner](provision.mjs) reconstructs the ordered arguments from the
+proposed dependencies. The [language adapters](realization.mjs) choose
+the surface forms. When a positive condition binds a role to a name,
+[a separate check](identity.mjs) follows the equality from every use,
+including the heading. The comparison also checks the occurrence links
+after these transformations. A fragment does not need these additional
+forms to be readable.
 
 ### Lexical choices and references
 

@@ -4,7 +4,8 @@
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {readingIndex,wordLinks} from '../reading.mjs';
-import {linkProjection} from '../wording.mjs';
+import {linkProjection,checkedLayout} from '../wording.mjs';
+import {composeProvisions} from '../realization.mjs';
 import {printer} from '../register/structure.js';
 import {lexicon,definition} from '../register/hebrew.js';
 
@@ -54,14 +55,21 @@ for (const book of content) for (const ed of book.editions) {
   }
   assert.equal(seen.size,index.calls.length);
   for (const [lang,styles] of Object.entries(ed.styles)) {
-    for (const changes of Object.values(styles.versions)) {
+    for (const [style,changes] of Object.entries(styles.versions)) {
       const blocks=ed[lang].slice();
       for (const [i,j] of changes) blocks[i]=styles.blocks[j];
       const links=linkProjection(index,blocks,styles.mentions);
+      const layout=composeProvisions(links,blocks,ed,lang,{
+        shorten:style.split(',').includes('coordination'),prefix:lang==='he'?'אם':'if'
+      });
+      const visible=checkedLayout(links,layout);
+      assert.equal(visible.restored.size,0);
       for (const call of index.calls) for (const site of [call,...call.args]) {
         assert.equal(output.words(site.id).length,1);
         assert(links.words(site.id).length);
         assert(links.words(site.id).every(p=>links.meaning(p).includes(site)));
+        if (links.words(site.id).some(p=>p.kind!=='implicit')) assert(visible.words(site.id).length);
+        assert(visible.words(site.id).every(p=>visible.meaning(p).includes(site)));
       }
       ++totals.controlled;
     }
