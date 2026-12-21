@@ -171,3 +171,19 @@ const money=numeric('≤',['value','9007199254740993'],['sub',['role','ד'],
 assert.equal(strip(print(money,calendar)),'אם הערך של (תאריך פחות (2 כפול (3 ועוד 5))) אינו עולה על 9007199254740993');
 assert.equal(print(numeric('≤',['value','10'],['role','missing'])),null);
 console.log('Subject sharing, date boundaries, exact numerals and arithmetic grouping passed.');
+
+// "Exactly one" licenses a definite. Mere uniqueness permits absence.
+const siteLexicon={frames:{'מקום,אדם':{words:{
+  בדק:{nominal:{slot:2,text:'בודק ל{1}',definite:'הבודק של ה{1}'}},
+  חתם:{relative:{slot:2,text:'חתם ב{1}'}}
+}}}};
+for(const [value,total,definite] of [[1,true,true],[1,false,false],[0,true,false]]){
+  const siteVocabulary=lexicon({inputs:events,relations:[]},siteLexicon,
+    ()=>({forRelation:id=>id==='בדק'?[{value,total,bound:{assumption:0}}]:[]}));
+  const refs=[];
+  const text=strip(reading(restrict('and'),siteVocabulary,(node,env,o)=>refs.push(o)));
+  assert.equal(text.includes('הבודק של המקום'),definite);
+  assert.equal(text.includes('אם יש'),!definite);
+  assert.equal(refs[0].assumption,definite?0:undefined);
+}
+console.log('Total, partial and wrong-slot bounds select the appropriate article.');

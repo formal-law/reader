@@ -90,3 +90,11 @@ must qualify before any call is registered.
 Returning null means the host should render the explicit tree. Keep the original nodes for inspection in both modes.
 
 Run `node register/check.mjs` and `node register/check-layout.mjs` with Node 22. The suite checks altered grouping, changed polarity, arithmetic mutations, a new vocabulary, alternatives in either order, lexical disjunction and conditions that must stay explicit.
+
+A host may supply a cardinality analysis as the third argument to
+`lexicon(doc, dictionary, analyzeKeys)`. A nominal with a reviewed
+`definite` variant can then use it when the subject slot is total and
+single-valued for the other arguments. The grammar preserves the original
+existential structure. The annotation on the noun includes the assumption
+index so the host can offer a direct link. Absent this analysis or if only
+an upper bound is available, the indefinite reading remains.

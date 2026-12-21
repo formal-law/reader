@@ -10,7 +10,9 @@ const spaced = s => s.replaceAll('_',' ').replace(/([א-ת])([0-9]{4})(?![0-9])/
 
 // Reuse labels only in the edition that defines the symbols. A shortened
 // name which collides with another symbol keeps its identifying prefix.
-export function lexicon({inputs,relations},dict={}) {
+export function lexicon(doc,dict={},analyzeKeys) {
+  const {inputs,relations}=doc;
+  const keys=analyzeKeys?.(doc);
   const lookup=new Map(), labels=new Map(), seen=new Map();
   const frame=r=>dict.frames?.[signature(r)];
   for(const r of [...inputs,...relations]){
@@ -24,7 +26,8 @@ export function lexicon({inputs,relations},dict={}) {
   const term=k=>labels.get(k)||spaced(k);
   const sort=s=>Object.hasOwn(dict.sorts??{},s)?dict.sorts[s]:spaced(s);
   const calendar=s=>dict.calendar?.includes(s)===true;
-  return {term,sort,frame,calendar,lookup:k=>lookup.get(k)};
+  const unique=(id,slot)=>keys?.forRelation(id).find(f=>f.value===slot&&f.total);
+  return {term,sort,frame,calendar,unique,lookup:k=>lookup.get(k)};
 }
 
 // Only negate a finite verb directly when its scope is unambiguous.
@@ -205,17 +208,21 @@ export function sentence(r,lex,conditionOnly=false) {
       const {subject,head,modifier,sort,dependent}=relative;
       const noun=word(subject)?.nominal;
       if(noun?.slot===head+1){
+        const unique=noun.definite&&lex.unique(subject.call[1],head);
+        const lead=mark(subject,fill(subject,unique?noun.definite:noun.text,head));
+        if(unique)lead.origin.assumption=unique.bound.assumption;
         const relativeVerb=modifier.call&&word(modifier)?.relative;
-        const lead=mark(subject,fill(subject,noun.text,head));
         if(relativeVerb&&relativeVerb.slot===dependent+1){
+          // A definite subject needs an independent verb, not a restrictive relative.
           const detail=mark(modifier,fill(modifier,relativeVerb.text,dependent));
-          return wrap('אם ',form('relative',[cue('יש'), ' ',lead,' ש',detail]));
+          return wrap('אם ',form('relative',unique?[lead,' ',detail]:[cue('יש'),' ',lead,' ש',detail]));
         }
         if(modifier.op==='compare'&&lex.calendar(sort)){
           const date=dateLiteral(modifier.right.value);
           if(date){
-            const test=compare(modifier,role(modifier.left.slot),literal(modifier.right,date),calendarTests);
-            return wrap('אם ',form('relative',[cue('יש'), ' ',lead,' ',test]));
+            const test=compare(modifier,role(modifier.left.slot),literal(modifier.right,date),
+              unique?datePredicate:calendarTests);
+            return wrap('אם ',form('relative',unique?[lead,test]:[cue('יש'),' ',lead,test]));
           }
         }
       }
@@ -271,6 +278,7 @@ export function sentence(r,lex,conditionOnly=false) {
   return wrap('לעניין '+scope+', אם ',point(tree));
 }
 const tests={'<':'קטן מ־','≤':'אינו עולה על ','=':'שווה ל־','≥':'אינו קטן מ־','>':'גדול מ־'};
+const datePredicate={'<':'חל לפני ','≤':'אינו מאוחר מ־','=':'חל ב־','≥':'אינו מוקדם מ־','>':'חל אחרי '};
 const calendarTests={'<':'לפני ','≤':'לא יאוחר מ־','=':'ביום ','≥':'לא לפני ','>':'אחרי '};
 const operations={add:'ועוד',sub:'פחות',mul:'כפול'};
 const months='ינואר פברואר מרץ אפריל מאי יוני יולי אוגוסט ספטמבר אוקטובר נובמבר דצמבר'.split(' ');
