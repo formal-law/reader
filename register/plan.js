@@ -189,14 +189,28 @@ export function argumentOrder(fields, references, convention) {
   return positions;
 }
 
-// Recognize a bound on one value of a relation. There can be many such
-// values, or none. Dropping the existential would change the question.
-export function boundedValue(body,slot){
-  if(body.op!=='and'||body.parts.length!==2)return null;
-  const [subject,test]=body.parts;
-  if(subject.op!=='call'||subject.slots.at(-1)!==slot||subject.slots.slice(0,-1).includes(slot)||
-     test.op!=='compare'||test.left.op!=='role'||test.left.slot!==slot||test.right.op!=='value')return null;
-  return {subject,test};
+// Bounds on one value of a relation. Neither existence nor uniqueness
+// can be inferred from the name of a field. An inline quantifier keeps
+// its entire body. Inside a clause the shorter description may be one
+// conjunct, provided no surrounding item depends on the witness.
+export function boundedValue(body,slot,{clause=false}={}){
+  if(body.op!=='and')return null;
+  const terms=body.parts;
+  const independent=x=>x.call&&!x.slots.includes(slot);
+  const start=terms.findIndex(t=>!independent(t));
+  if(start<0||start&&!clause)return null;
+  const subject=terms[start];
+  if(subject.op!=='call'||subject.slots.at(-1)!==slot||subject.slots.slice(0,-1).includes(slot))return null;
+  let end=start+1;
+  while(end<terms.length){
+    const t=terms[end];
+    if(t.op!=='compare'||t.left.op!=='role'||t.left.slot!==slot||t.right.op!=='value')break;
+    end++;
+  }
+  const suffix=terms.slice(end);
+  if(end===start+1||suffix.length&&(!clause||!suffix.every(independent)))return null;
+  const tests=terms.slice(start+1,end);
+  return {subject,tests,slot,prefix:terms.slice(0,start),suffix};
 }
 
 // A schedule is a disjunction of rows. Each row starts with one literal

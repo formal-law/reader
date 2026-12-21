@@ -185,6 +185,25 @@ operator callback's `piece.outer` for enclosing quantifiers.
 Run `node register/check-scope.mjs` to check mixed quantifiers, binder
 capture, grouped negation, thresholds and universal conditions.
 
+### One value satisfying several bounds
+
+`boundedValue` groups a positive relation with consecutive literal
+comparisons on the same local value. Both the clause witness and an
+inline existential can introduce the value. Each comparison keeps its
+operand order, operator and literal. A numeric range with contradictory
+ends still shows both tests. If either date is invalid the whole range
+retains its numeric reading. Separate existential choices stay separate.
+
+A `nominal` can supply `quantity:{unit:'ימים'}` to name a measured
+amount. A `quantity:{plural:'חברים'}` entry can instead describe how
+many individuals there are. For this construction the reader requires
+an upper bound of one count per key. The existential is still explicit.
+The callback gives the assumption index in `origin.single`, separate
+from the totality evidence needed for a definite description. Both
+constructions leave singular and dual numerals to the ordinary display.
+The unit word comes from the vocabulary. It does not check or convert
+units in the book. Run `node register/check-bounds.mjs`.
+
 ### Participants and fixed values
 
 `register/atom.js` assigns a position to each argument occurrence in a

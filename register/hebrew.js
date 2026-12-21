@@ -3,8 +3,8 @@ import {occurrence,template,labelled} from './atom.js';
 import {declarations} from './declarations.js';
 import {vocabulary} from './vocabulary.js';
 import {boundedValue,tablePlan,membership,description} from './plan.js';
-import {describe} from './descriptions.js';
-import {dateLiteral, tests, calendarTests, limits, literal, compare, comparison} from './measurements.js';
+import {describe,describeValue} from './descriptions.js';
+import {dateLiteral,limits,literal,comparison} from './measurements.js';
 import {inflect,classify,identityWords} from './inflection.js';
 import {form, html, matchesClause, cue} from './layout.js';
 
@@ -38,8 +38,9 @@ export function lexicon(doc,dict={},analyzeKeys) {
   const digits=(sort,value)=>dict.groupDigits?.includes(sort)&&/^-?[1-9][0-9]{3,}$/.test(value)?
     value.replace(/\B(?=(?:[0-9]{3})+(?![0-9]))/g,','):value;
   const calendar=s=>dict.calendar?.includes(s)===true;
+  const single=(id,slot)=>keys?.forRelation(id).find(f=>f.value===slot);
   const unique=(id,slot)=>keys?.forRelation(id).find(f=>f.value===slot&&f.total);
-  return {...symbols,types,sort,noun,proper,digits,calendar,unique};
+  return {...symbols,types,sort,noun,proper,digits,calendar,single,unique};
 }
 
 // Only negate a finite verb directly when its scope is unambiguous.
@@ -313,7 +314,7 @@ function realize(r,lex,plan,conditionOnly,labelledTypes=new Set(),table=null){
     const text=lex.term(x.call[1]);
     return mark(x,/(^| )(או|וגם)($| )/.test(text)?'״'+text+'״':text);
   }
-  const language={lex,word,role,mark,fill,verb};
+  const language={lex,word,role,mark,fill,verb,names};
 
   function quantified(x,negative=false,continuation=false){
     const {slot,variable,sort}=x.binding;
@@ -337,12 +338,7 @@ function realize(r,lex,plan,conditionOnly,labelledTypes=new Set(),table=null){
     }else if(relative){
       parts.push(relative.content);
     }else if(bound){
-      const {subject,test}=bound;
-      const descriptor=labelled('ל״'+lex.term(subject.call[1])+'״',names(subject),subject.args.length-1);
-      const date=lex.calendar(sort)&&dateLiteral(test.right.value);
-      const value=literal(test.right,date||'<bdi dir="ltr">'+esc(test.right.value)+'</bdi>');
-      const predicate=compare(test,role(slot),value,date?calendarTests:tests,date?' ':'');
-      parts.push(form('relative',[mark(subject,descriptor),date?' תאריך':' ערך ש',predicate]));
+      parts.push(describeValue(bound,language).content);
     }else{
       parts.push(name(refs[slot]),exists?' כך ש':x.body.parts?' ':' מתקיים ש',point(x.body));
     }
@@ -526,14 +522,21 @@ function realize(r,lex,plan,conditionOnly,labelledTypes=new Set(),table=null){
     }
     const d=relativeSubject(plan);
     const relative=d&&describe(d,language,true);
-    if(relative){
-      const {slot,prefix}=d;
-      const words=relative.definite?[relative.content]:[cue('יש'),' ',relative.content];
+    const range=!relative&&clause.witnesses.length===1&&boundedValue(tree,r.roles.length,{clause:true});
+    if(relative||range){
+      const {slot,prefix,suffix=[]}=relative?d:range;
+      const {definite,content}=relative||describeValue(range,language);
+      const words=definite?[content]:[cue('יש'),' ',content];
       const statement=form('witness',words,{slot});
-      const text=!prefix.length?statement:prefix.length===1?
+      const text=!prefix.length&&!suffix.length?statement:prefix.length===1&&!suffix.length?
         form('and',[point(prefix[0]),', ',cue('ו'),statement]):
-        groupList('and',intro('and'),[...prefix.map(point),statement]);
-      return {...wrap(start,text),witnessSlot:slot};
+        groupList('and',intro('and'),[...prefix.map(point),statement,...suffix.map(point)]);
+      // A bound may constrain only part of a heading. Keep every role
+      // of that heading visible even when a value needs no repetition.
+      const scope=range&&!conditionOnly&&r.roles.length&&
+        !(r.roles.length===1&&types[0]==='מקרה'&&lex.statement(r.name))?
+        'לעניין '+join(refs.slice(0,r.roles.length).map(name),'ו')+', ':'';
+      return {...wrap(scope+start,text),witnessSlot:slot};
     }
     const scope=join(refs.slice(0,r.roles.length).map(name),'ו');
     if(tree.op==='compare'&&!clause.witnesses.length&&plan.bindings.every(b=>b.uses.length))

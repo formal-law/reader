@@ -23,6 +23,30 @@ export function compare(x,left,right,words,space=' '){
   const operator=words[x.test];
   return form('compare',[left,space,cue(operator),right],{value:x.test});
 }
+
+const quantityLimits={'<':'פחות מ־','≤':'לכל היותר ','=':'בדיוק ','≥':'לפחות ','>':'יותר מ־'};
+
+// Preserve every bound, in order, even if they conflict. The caller
+// supplies the same bound slot for each comparison. An invalid date in
+// a range keeps both endpoints numeric.
+export function bounds(terms,role,lex,{definite=false,quantity}={}){
+  if(!terms.length||terms.some(t=>t.op!=='compare'||t.left.op!=='role'||
+    t.left.slot!==terms[0].left.slot||t.right.op!=='value'))return null;
+  const {slot,sort}=terms[0].left;
+  const days=lex.calendar(sort)&&terms.map(t=>dateLiteral(t.right.value));
+  const dated=days&&days.every(Boolean);
+  const measured=quantity&&!lex.calendar(sort);
+  const unit=measured&&(quantity.plural??quantity.unit);
+  // A plural count noun has no automatic singular or dual form.
+  if(unit&&terms.some(t=>!/^([3-9]|[1-9][0-9]+)$/.test(t.right.value)))return null;
+  const operators=dated?(definite?datePredicate:calendarTests):measured?quantityLimits:tests;
+  const predicates=terms.map((test,i)=>{
+    const digits=esc(lex.digits(sort,test.right.value));
+    const text=dated?days[i]:'<bdi dir="ltr">'+digits+'</bdi>';
+    return compare(test,role(slot),literal(test.right,text),operators,'');
+  });
+  return {dated,measured,predicates,unit};
+}
 export function comparison(x,refs,lex,aggregate){
   const {left,right}=x;
   function quantity(q){

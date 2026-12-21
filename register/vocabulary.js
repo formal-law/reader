@@ -20,7 +20,8 @@ function bind(entry,fields){
     const bindSubject=text=>compilePattern(text,fields,pattern.columns??entry.columns,pattern.slot);
     const text=bindSubject(pattern.text);
     result[key]=text&&text.implicit!==undefined?{
-      slot:text.implicit+1,text,definite:pattern.definite&&bindSubject(pattern.definite),head:pattern.head
+      slot:text.implicit+1,text,definite:pattern.definite&&bindSubject(pattern.definite),
+      head:pattern.head,quantity:pattern.quantity
     }:null;
   }
   return result;
