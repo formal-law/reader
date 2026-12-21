@@ -214,6 +214,14 @@ positions and the same slot. A constant has position and value, with
 `null` as its slot. Reversing arguments or changing a constant can
 therefore invalidate a sentence independently of its wording.
 
+In the explicit printer, supplying a registration callback also marks
+each argument with its zero-based `data-argument` position. Use the
+original syntax node supplied to that callback to locate the call in
+the rule. A phrase and its explicit rendering can then point to the
+same argument even when they print the arguments in different orders.
+In a shortened phrase an argument can be implicit. In that case link
+the whole occurrence and select the position in its explanation.
+
 A proper name needs a sort and a value in the host vocabulary. For
 example `values:{Authority:{Police:{text:'משטרת ישראל',agreement:'f'}}}`
 allows the authority to be realized in a verb frame. A fixed destination

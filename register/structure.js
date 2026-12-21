@@ -20,7 +20,8 @@ export function printer(words, register, binderKey) {
     switch(kind) {
       case 'call': {
         const key = register?.(node,context);
-        const args = b.length ? '<span class="args"> ('+b.map(inner).join(', ')+')</span>' : '';
+        const argument=(term,i)=>register?'<span data-argument="'+i+'">'+inner(term)+'</span>':inner(term);
+        const args = b.length ? '<span class="args"> ('+b.map(argument).join(', ')+')</span>' : '';
         if(!register)return name(a)+args;
         return '<a class="predicate" data-call="'+key+'" href="#call-'+key+'">'+name(a)+args+'</a>';
       }
