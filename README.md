@@ -10,7 +10,17 @@ Run `python3 -B pack_reader.py reader.pyz` to package the offline renderer, then
 
 `register/hebrew.js` takes the parsed declarations and optional lexical data. It needs no source quotation, case facts or book ID. The host selects any vocabulary. Bind terms by relation identity and ordered sorts. The grammatical subject, inflected words and namespace conventions are presentation data. The tree determines polarity, grouping and whether a noun can introduce the other conjuncts.
 
-`sharedFrame` factors out a repeated tuple only for one unguarded clause whose leaves use exactly the heading roles in the same order and with the same sorts. Repeated sorts, witnesses, constants, changed argument order, unknown calls and negated groups keep the explicit rendering. For different ordered subsets of the heading the reader names the participants again. Each typed phrase pattern must use every slot exactly once. For example, a two-place predicate may present the second participant before the first. The inspector still receives the original call. A negated group is never treated as a list of independent negative calls. The exclusion form needs a positive description of a person and individually negated class nouns on that same participant.
+`sharedFrame` factors out a repeated tuple only for one unguarded clause whose leaves use exactly the heading roles in the same order and with the same sorts. Constants, unknown calls and negated groups keep the explicit rendering. For different ordered subsets of the heading the reader names the participants again. Each typed phrase pattern must use every slot exactly once. For example, a two-place predicate may present the second participant before the first. The inspector still receives the original call. A negated group is never treated as a list of independent negative calls. The exclusion form needs a positive description of a person and individually negated class nouns on that same participant.
+
+When a type repeats or a clause binds a witness, `boundFrame` instead
+keeps every argument. Each mention points to a slot in the heading followed
+by the witnesses. Sorts are checked against the called predicate in call
+order. The Hebrew renderer distinguishes repeated types by their variable
+names. Two slots can denote one individual. Only an explicit equality or
+its negation asserts identity or difference. Witnesses stay under one
+existential binder across the whole clause. A missing phrase pattern falls
+back to an ordered argument list. Conflicting binders and unused witnesses
+keep the explicit rendering.
 
 For conditions on one shared tuple, the Hebrew reader can state the scope of
 negation once above a list. A conjunction of negative calls excludes every

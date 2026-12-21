@@ -110,3 +110,31 @@ assert(enumeration.items[0].includes('&lt;X&gt;'));
 assert(enumeration.items[1].includes('Y Z'));
 assert.equal(alternatives({...entries,roles:[['wrong','אדם']]},plain,fail),null);
 console.log('Clause origins, nested alternatives, enumeration and atomic fallback passed.');
+
+// A matching signature alone cannot determine the direction of a transfer.
+const pair=[['א','אדם'],['ב','אדם']];
+const sent={name:'כתב',roles:pair};
+const writing=lexicon({inputs:[sent],relations:[]},{frames:{
+  'אדם,אדם':{words:{כתב:{pattern:'{1} כתב ל{2}'}}}
+}});
+const boundRule=(body,split=2)=>({roles:pair.slice(0,split),
+  clauses:[{witnesses:pair.slice(split),body}]});
+const send=(from,to)=>['call','כתב',[['role',from],['role',to]]];
+const opposite=['and',send('א','ב'),send('ב','א')];
+const traceSlots=[];
+const rendered=reading(boundRule(opposite,1),writing,(n,env,o)=>{
+  assert.deepEqual(env,pair);
+  return traceSlots.push([o.slots,o.witnesses]);
+});
+assert.deepEqual(traceSlots,[[[0,1],[false,true]],[[1,0],[true,false]]]);
+assert(rendered.includes('אדם א׳ כתב לאדם ב׳'));
+assert(rendered.includes('אדם ב׳ כתב לאדם א׳'));
+assert(!rendered.includes('אין זהות'));
+assert(print(boundRule(send('א','א')),writing).includes('אדם א׳ כתב לאדם א׳'));
+const same=['equal',['role','א'],['role','ב']];
+assert(print(boundRule(['and',opposite,['not',same]]),writing).includes('אין זהות'));
+assert(print(boundRule(same),writing).includes('יש זהות'));
+assert.equal(reading(boundRule(send('א','ג')),writing,fail),null);
+assert.equal(reading({...boundRule(opposite),roles:[pair[0],pair[0]]},writing,fail),null);
+assert.equal(reading({...boundRule(opposite,1),roles:[['א','מסמך']]},writing,fail),null);
+console.log('Repeated types, witness scope, identity and argument direction passed.');

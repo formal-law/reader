@@ -50,12 +50,34 @@ export function printer(words, register) {
 // requires every role. A subset has to be named explicitly by the renderer.
 export function sharedFrame(rule, lookup, {subsets=false}={}) {
   if (rule.coverage || rule.clauses.length !== 1 || !rule.roles.length) return null;
-  const sorts = rule.roles.map(([,s]) => s);
-  if (new Set(sorts).size !== sorts.length) return null;
-  const roles = rule.roles.map(([x]) => x);
+  return analyze(rule,lookup,rule.roles,subsets,false);
+}
+
+// When sorts repeat or a clause binds witnesses, no argument may be
+// elided. Resolve every occurrence in its own order, including aliases.
+export function boundFrame(rule,lookup) {
+  if(rule.coverage||rule.clauses.length!==1||!rule.roles.length)return null;
+  const env=rule.roles.concat(rule.clauses[0].witnesses);
+  if(env.length===rule.roles.length&&new Set(env.map(([,s])=>s)).size===env.length)return null;
+  const tree=analyze(rule,lookup,env,true,true);
+  if(!tree)return null;
+  const used=new Set();
+  function collect(t){
+    if(t.parts)t.parts.forEach(collect);
+    else t.slots.forEach(i=>used.add(i));
+  }
+  collect(tree);
+  if(env.some((_,i)=>i>=rule.roles.length&&!used.has(i)))return null;
+  return {tree,env};
+}
+
+function analyze(rule,lookup,env,subsets,bound){
+  const sorts = env.map(([,s]) => s);
+  if (!bound && new Set(sorts).size !== sorts.length) return null;
+  const roles = env.map(([x]) => x);
   if (roles.includes("") || new Set(roles).size !== roles.length) return null;
   const clause = rule.clauses[0];
-  if (clause.witnesses.length) return null;
+  if (!bound && clause.witnesses.length) return null;
   function visit(node) {
     const [op,a,b] = node;
     if (op === 'and' || op === 'or') {
@@ -65,6 +87,12 @@ export function sharedFrame(rule, lookup, {subsets=false}={}) {
       return {op,parts:[...parts(left),...parts(right)]};
     }
     const call = op === 'not' ? a : node;
+    if (bound && call[0]==='equal') {
+      const args=call.slice(1);
+      if(args.length!==2||args.some(([kind,x])=>kind!=='role'||!roles.includes(x)))return null;
+      const slots=args.map(([,x])=>roles.indexOf(x));
+      return sorts[slots[0]]===sorts[slots[1]]?{op,slots}:null;
+    }
     if (call[0] !== 'call') return null;
     const [,predicate,args] = call;
     const fields = lookup(predicate)?.roles;
@@ -72,7 +100,7 @@ export function sharedFrame(rule, lookup, {subsets=false}={}) {
     if (!subsets && args.length !== sorts.length) return null;
     const slots = args.map(([,x]) => roles.indexOf(x));
     if (!args.every(([kind],i) => kind === 'role' && slots[i] >= 0 &&
-        (!i || slots[i-1] < slots[i]) && fields[i][1] === sorts[slots[i]])) return null;
+        (bound || !i || slots[i-1] < slots[i]) && fields[i][1] === sorts[slots[i]])) return null;
     return {op,call,slots};
   }
   return visit(clause.body);

@@ -1,4 +1,4 @@
-import {escape as esc, name, sharedFrame} from './structure.js';
+import {escape as esc, name, sharedFrame, boundFrame} from './structure.js';
 
 
 // Grammatical person nouns. A homonym over a case or office need not
@@ -71,8 +71,18 @@ export function alternatives(r,lex,register) {
 
 function render(r,lex,register,conditionOnly) {
   const shared=sharedFrame(r,lex.lookup);
-  const tree=shared||sharedFrame(r,lex.lookup,{subsets:true});
+  const ordinary=shared||sharedFrame(r,lex.lookup,{subsets:true});
+  const bound=!ordinary&&!conditionOnly&&boundFrame(r,lex.lookup);
+  const tree=ordinary||bound?.tree;
   if(!tree)return null;
+  const env=bound?bound.env:r.roles;
+  const types=env.map(([,s])=>lex.sort(s));
+  const refs=env.map(([v],i)=>{
+    const type=types[i];
+    if(types.indexOf(type)===types.lastIndexOf(type))return type;
+    return type+' '+v.replaceAll('_',' ')+(/^[א-ת]$/.test(v)?'׳':'');
+  });
+  if(new Set(refs).size!==refs.length)return null;
   const forms=lex.frame(r);
   function word(x){
     const id=x.call[1], entry=lex.lookup(id);
@@ -82,7 +92,12 @@ function render(r,lex,register,conditionOnly) {
   }
   const phrase=x=>x.call&&word(x)?.[x.op==='not'?'negative':'positive'];
   function mark(x,text){
-    const n=register(x.call,r.roles,{negative:x.op==='not',slots:x.slots});
+    const origin={negative:x.op==='not',slots:x.slots};
+    if(bound){
+      origin.references=x.slots.map(i=>refs[i]);
+      origin.witnesses=x.slots.map(i=>i>=r.roles.length);
+    }
+    const n=register(x.call,env,origin);
     return '<a class="predicate" data-call="'+n+'" href="#call-'+n+'">'+esc(text)+'</a>';
   }
   function condition(x){
@@ -110,19 +125,30 @@ function render(r,lex,register,conditionOnly) {
       return '<strong>'+lead+'</strong>:'+list(x.parts,point);
     }
     if(!shared){
-      const refs=x.slots.map(i=>lex.sort(r.roles[i][1]));
-      if(refs.length===1&&word(x)?.personNoun){
-        return mark(x,'ה'+refs[0]+(x.op==='not'?' אינו ':' הוא ')+word(x).personNoun);
+      const args=x.slots.map(i=>refs[i]);
+      if(!x.call){
+        return (x.op==='not'?'אין זהות בין ':'יש זהות בין ')+name(args[0])+' לבין '+name(args[1]);
+      }
+      if(args.length===1&&word(x)?.personNoun){
+        const subject=args[0]==='אדם'?'האדם':args[0];
+        return mark(x,subject+(x.op==='not'?' אינו ':' הוא ')+word(x).personNoun);
       }
       const pattern=word(x)?.[x.op==='not'?'negativePattern':'pattern'];
       if(pattern){
         const slots=Array.from(pattern.matchAll(/\{(\d+)\}/g),m=>Number(m[1])).sort((a,b)=>a-b);
-        if(slots.length!==refs.length||slots.some((slot,i)=>slot!==i+1))
+        if(slots.length!==args.length||slots.some((slot,i)=>slot!==i+1))
           throw Error('Each argument must occur once in '+x.call[1]);
-        return mark(x,pattern.replace(/\{(\d+)\}/g,(_,i)=>refs[Number(i)-1]));
+        return mark(x,pattern.replace(/\{(\d+)\}/g,(_,i)=>{
+          const ref=args[Number(i)-1];
+          return bound&&ref==='אדם'?'אדם זה':ref;
+        }));
+      }
+      if(bound){
+        const atom=mark(x,'״'+lex.term(x.call[1])+'״ ('+args.join(', ')+')');
+        return x.op==='not'?atom+' <strong>אינו מתקיים</strong>':atom;
       }
       const predicate=mark(x,'״'+lex.term(x.call[1])+'״');
-      return predicate+' '+(x.op==='not'?'<strong>אינו חל</strong>':'חל')+' לגבי '+join(refs.map(name),'ו');
+      return predicate+' '+(x.op==='not'?'<strong>אינו חל</strong>':'חל')+' לגבי '+join(args.map(name),'ו');
     }
     if(phrase(x))return mark(x,phrase(x));
     if(word(x)?.personNoun)return mark(x,(x.op==='not'?'אינו ':'הוא ')+word(x).personNoun);
@@ -133,6 +159,13 @@ function render(r,lex,register,conditionOnly) {
     return 'התנאי '+mark(x,'״'+text+'״')+' <strong>אינו מתקיים</strong>';
   }
 
+  if(bound){
+    const scope=join(refs.slice(0,r.roles.length).map(name),'ו');
+    const witnesses=refs.slice(r.roles.length);
+    const binder=witnesses.length?'יש '+join(witnesses.map(name),'ו')+
+      (tree.parts&&witnesses.length===1&&witnesses[0]==='אדם'?' שלגביו ':' כך ש'):'';
+    return 'לעניין '+scope+', אם '+binder+point(tree);
+  }
   if(conditionOnly)return point(tree);
 
   // A noun may replace the subject only when it is itself a required,
