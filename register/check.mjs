@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import {lexicon, reading} from './hebrew.js';
+import {lexicon, reading, alternatives} from './hebrew.js';
 
 const roles=[['פ','אדם'],['ד','דירה']];
 const symbol = name => ({name,roles});
@@ -88,3 +88,25 @@ for(const [name,direct] of [['נשלחה_הודעה',true],['נשלחה_הודע
   assert.equal(print(r,lexicon({inputs:[symbol(name)],relations:[r]})).includes('לא נשלחה'),direct);
 }
 console.log('Scoped Hebrew readings, reordered alternatives and explicit fallbacks passed.');
+
+// Separately labelled grounds stay separate, even for identical conditions.
+const grounds={...rule,clauses:[call(0),call(0),['or',n(1),call(2)]].map((body,i)=>({
+  label:String(i),body,witnesses:[]
+}))};
+const sites=[];
+const groups=alternatives(grounds,plain,(node,env,o)=>sites.push([node,o.clause,o.negative]));
+assert.equal(groups.items.length,3);
+assert.deepEqual(sites,[[call(0),0,false],[call(0),1,false],[call(1),2,true],[call(2),2,false]]);
+assert(groups.items[2].includes('לפחות אחד'));
+const fail=()=>assert.fail('registered part of an unsupported rule');
+for(const tail of [{body:call(0),witnesses:roles},{body:['not',body],witnesses:[]}]){
+  assert.equal(alternatives({...grounds,clauses:[...grounds.clauses,tail]},plain,fail),null);
+}
+assert.equal(alternatives({...grounds,coverage:call(0)},plain,fail),null);
+const entries={roles:role,clauses:[[['role','פ'],['value','<X>']],[['value','Y_Z'],['role','פ']]]
+  .map(args=>({body:['equal',...args],witnesses:[]}))};
+const enumeration=alternatives(entries,plain,fail);
+assert(enumeration.items[0].includes('&lt;X&gt;'));
+assert(enumeration.items[1].includes('Y Z'));
+assert.equal(alternatives({...entries,roles:[['wrong','אדם']]},plain,fail),null);
+console.log('Clause origins, nested alternatives, enumeration and atomic fallback passed.');

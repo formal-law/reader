@@ -40,6 +40,36 @@ function list(items,format){
 }
 
 export function reading(r,lex,register) {
+  return render(r,lex,register,false);
+}
+
+// Keep clause boundaries even when two clauses have identical bodies.
+// Check the entire rule before registering a single occurrence.
+export function alternatives(r,lex,register) {
+  if(r.coverage||r.clauses.length<2||r.clauses.some(c=>c.witnesses.length))return null;
+  const labels=r.roles.map(([,s])=>lex.sort(s));
+  if(new Set(labels).size!==labels.length)return null;
+  const values=r.clauses.map(c=>{
+    const [tag,left,right]=c.body;
+    if(tag!=='equal'||r.roles.length!==1)return null;
+    const [role,value]=left[0]==='role'?[left,right]:[right,left];
+    return role[0]==='role'&&role[1]===r.roles[0][0]&&value[0]==='value'?value[1]:null;
+  });
+  if(values.every(v=>v!==null))return {
+    lead:'כל '+name(labels[0])+' ברשימה שלהלן',
+    items:values.map(v=>'<bdi class="constant" title="'+esc(v)+'">'+esc(v.replaceAll('_',' '))+'</bdi>')
+  };
+  const branches=r.clauses.map(c=>({...r,clauses:[c]}));
+  if(!branches.every(b=>sharedFrame(b,lex.lookup,{subsets:true})))return null;
+  const scope=labels.length===1&&labels[0]==='מקרה'?'':'לעניין '+join(labels.map(name),'ו')+', ';
+  return {
+    lead:scope+'די באחת מהחלופות שלהלן',
+    items:branches.map((b,i)=>render(b,lex,(node,env,origin)=>
+      register(node,env,{...origin,clause:i}),true))
+  };
+}
+
+function render(r,lex,register,conditionOnly) {
   const shared=sharedFrame(r,lex.lookup);
   const tree=shared||sharedFrame(r,lex.lookup,{subsets:true});
   if(!tree)return null;
@@ -102,6 +132,8 @@ export function reading(r,lex,register) {
       return mark(x,'לא '+text);
     return 'התנאי '+mark(x,'״'+text+'״')+' <strong>אינו מתקיים</strong>';
   }
+
+  if(conditionOnly)return point(tree);
 
   // A noun may replace the subject only when it is itself a required,
   // positive conjunct. It remains a clickable occurrence of that call.

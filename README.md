@@ -21,6 +21,14 @@ Names with an internal alternative stay atomic. A small verb vocabulary
 allows direct negation in simple past-tense phrases. Other unfamiliar
 fragments keep a quoted condition name.
 
+For a rule with several clauses, call `alternatives(rule, lex, register)`.
+Its `lead` introduces `items` in the original clause order. Associate each
+item with its own label and citations. The callback receives the zero-based
+clause index in `origin.clause`. A disjunction inside one clause remains
+inside its item. If each clause equates the only role with a constant, the
+items instead enumerate those constants, retaining repetitions. All branches
+must qualify before any call is registered.
+
 Returning null means the host should render the explicit tree. Keep the original nodes for inspection in both modes.
 
 Run `node register/check.mjs` with Node 22. It checks a new vocabulary, alternatives in either order, lexical disjunction and conditions that must stay explicit.
