@@ -44,4 +44,27 @@ for(const indices of [[0,2],[2,0]]){
   assert.equal(changed.match(/<li>/g).length,2);
   assert(changed.includes('הוא גר בדירה'));
 }
+
+// Calls on distinct subsets of a heading must retain their arguments.
+const person={name:'שוטר',roles:[roles[0]]}, asset={name:'רשומה',roles:[roles[1]]};
+const one=['call','שוטר',[['role','פ']]], two=['call','רשומה',[['role','ד']]];
+const relation=withBody(['and',['not',one],two]);
+const vocabulary=lexicon({inputs:[person,asset],relations:[relation]});
+const origins=[];
+const mixed=reading(relation,vocabulary,(_,__,origin)=>origins.push(origin));
+assert(mixed.includes('האדם אינו שוטר'));
+assert.deepEqual(origins,[{negative:true,slots:[0]},{negative:false,slots:[1]}]);
+assert.equal(print(withBody(['call','רשומה',[['role','פ']]]),vocabulary),null);
+
+const role=[roles[0]];
+const verbs=['מבצע','סוהר','חייל'].map(name=>({name,roles:role}));
+const relationOf=name=>['call',name,[['role','פ']]];
+const a=relationOf('מבצע'), b=['not',relationOf('סוהר')], c=['not',relationOf('חייל')];
+const classified={...withBody(['and',a,['and',b,c]]),roles:role};
+const dictionary=lexicon({inputs:verbs,relations:[classified]}, {frames:{
+  אדם:{words:{מבצע:{personVerb:'מבצע את הפעולה'}}}
+}});
+assert(print(classified,dictionary).includes('למעט'));
+const different={...withBody(['and',a,['or',b,c]]),roles:role};
+assert(!print(different,dictionary).includes('למעט'));
 console.log('Scoped Hebrew readings, reordered alternatives and explicit fallbacks passed.');

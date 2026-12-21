@@ -10,6 +10,8 @@ Run `python3 -B pack_reader.py reader.pyz` to package the offline renderer, then
 
 `register/hebrew.js` takes the parsed declarations and optional lexical data. It needs no source quotation, case facts or book ID. The host selects any vocabulary. Bind terms by relation identity and ordered sorts. The grammatical subject, inflected words and namespace conventions are presentation data. The tree determines polarity, grouping and whether a noun can introduce the other conjuncts.
 
-`sharedFrame` factors out a repeated tuple only for one unguarded clause whose leaves use exactly the heading roles in the same order and with the same sorts. Repeated sorts, witnesses, constants, changed argument order, unknown calls and negated groups keep the explicit rendering. Returning null means the host should render the explicit tree. Keep the original nodes for inspection in both modes.
+`sharedFrame` factors out a repeated tuple only for one unguarded clause whose leaves use exactly the heading roles in the same order and with the same sorts. Repeated sorts, witnesses, constants, changed argument order, unknown calls and negated groups keep the explicit rendering. For different ordered subsets of the heading the reader names the participants again. Each typed phrase pattern must use every slot exactly once. For example, a two-place predicate may present the second participant before the first. The inspector still receives the original call. A negated group is never treated as a list of independent negative calls. The exclusion form needs a positive description of a person and individually negated class nouns on that same participant.
+
+Returning null means the host should render the explicit tree. Keep the original nodes for inspection in both modes.
 
 Run `node register/check.mjs` with Node 22. It checks a new vocabulary, alternatives in either order, lexical disjunction and conditions that must stay explicit.

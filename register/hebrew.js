@@ -1,6 +1,10 @@
 import {escape as esc, name, sharedFrame} from './structure.js';
 
 
+// Grammatical person nouns. A homonym over a case or office need not
+// refer to a person, so the shared entries apply only to a person column.
+const persons=new Set(['שוטר','סוהר','חייל','עובד','מעסיק','עובד_ציבור','שופט','שר',
+  'בעל_מניות','קטין','בגיר','תושב','אזרח','רופא','עורך_דין','מאבטח','מנהל']);
 const signature = r => r.roles.map(([,sort])=>sort).join(',');
 const spaced = s => s.replaceAll('_',' ').replace(/([א-ת])([0-9]{4})(?![0-9])/gu,'$1 $2');
 
@@ -23,23 +27,49 @@ export function lexicon({inputs,relations},dict={}) {
 }
 
 const intro=op=>op==='or'?'מתקיים לפחות אחד מאלה':'מתקיימים כל אלה';
+function join(parts,conjunction){
+  if(parts.length<2)return parts.join('');
+  return parts.slice(0,-1).join(', ')+' <strong>'+conjunction+'</strong>'+parts.at(-1);
+}
 function list(items,format){
   return '<ol class="conditions">'+items.map(x=>'<li>'+format(x)+'</li>').join('')+'</ol>';
 }
 
 export function reading(r,lex,register) {
-  const tree=sharedFrame(r,lex.lookup);
+  const shared=sharedFrame(r,lex.lookup);
+  const tree=shared||sharedFrame(r,lex.lookup,{subsets:true});
   if(!tree)return null;
   const forms=lex.frame(r);
-  const word=x=>forms?.words[x.call[1]];
+  function word(x){
+    const id=x.call[1], entry=lex.lookup(id);
+    const local=lex.frame(entry)?.words[id];
+    if(local)return local;
+    if(signature(entry)==='אדם' && persons.has(id))return {personNoun:spaced(id)};
+  }
   const phrase=x=>x.call&&word(x)?.[x.op==='not'?'negative':'positive'];
   function mark(x,text){
-    const n=register(x.call,r.roles);
+    const n=register(x.call,r.roles,{negative:x.op==='not',slots:x.slots});
     return '<a class="predicate" data-call="'+n+'" href="#call-'+n+'">'+esc(text)+'</a>';
   }
   function point(x){
     if(x.parts)return '<strong>'+intro(x.op)+'</strong>:'+list(x.parts,point);
+    if(!shared){
+      const refs=x.slots.map(i=>lex.sort(r.roles[i][1]));
+      if(refs.length===1&&word(x)?.personNoun){
+        return mark(x,'ה'+refs[0]+(x.op==='not'?' אינו ':' הוא ')+word(x).personNoun);
+      }
+      const pattern=word(x)?.[x.op==='not'?'negativePattern':'pattern'];
+      if(pattern){
+        const slots=Array.from(pattern.matchAll(/\{(\d+)\}/g),m=>Number(m[1])).sort((a,b)=>a-b);
+        if(slots.length!==refs.length||slots.some((slot,i)=>slot!==i+1))
+          throw Error('Each argument must occur once in '+x.call[1]);
+        return mark(x,pattern.replace(/\{(\d+)\}/g,(_,i)=>refs[Number(i)-1]));
+      }
+      const predicate=mark(x,'״'+lex.term(x.call[1])+'״');
+      return predicate+' '+(x.op==='not'?'<strong>אינו חל</strong>':'חל')+' לגבי '+join(refs.map(name),'ו');
+    }
     if(phrase(x))return mark(x,phrase(x));
+    if(word(x)?.personNoun)return mark(x,(x.op==='not'?'אינו ':'הוא ')+word(x).personNoun);
     const text=lex.term(x.call[1]);
     const atomic=/(^| )(או|וגם)($| )/.test(text);
     const label=mark(x,atomic?'״'+text+'״':text);
@@ -48,27 +78,46 @@ export function reading(r,lex,register) {
 
   // A noun may replace the subject only when it is itself a required,
   // positive conjunct. It remains a clickable occurrence of that call.
-  if(forms){
+  if(shared&&forms){
     const parts=tree.op==='and'?tree.parts:[tree];
     const first=parts[0], noun=first.op==='call'&&word(first)?.noun;
+    // P and not Q and not R can be expressed as P except Q or R.
+    // Only combine class nouns on the very same person. Never split an input.
+    if(first.op==='call'&&word(first)?.personVerb&&parts.length>1&&
+       parts.slice(1).every(x=>x.op==='not'&&word(x)?.personNoun)){
+      const action=mark(first,word(first).personVerb);
+      const excluded=parts.slice(1).map(x=>mark(x,word(x).personNoun));
+      return 'מי ש'+action+', <strong>למעט</strong> '+join(excluded,'או ');
+    }
     const rest=noun?parts.slice(1):parts;
     const scope=forms.scope?', '+esc(forms.scope)+',':'';
     const subject=()=>noun?mark(first,noun):esc(forms.subject);
-    if(tree.op==='or'&&tree.parts.every(phrase)){
+    if(forms.subject&&tree.op==='or'&&tree.parts.every(phrase)){
       const pronoun=forms.gender==='f'?'בה':'בו';
       return subject()+' ש<strong>מתקיים '+pronoun+scope+' לפחות אחד מאלה</strong>:'+list(tree.parts,point);
     }
-    if(!scope&&rest.length&&rest.every((x,i)=>phrase(x)||(i===rest.length-1&&i>0&&x.op==='or'&&x.parts.every(phrase)))){
+    if((noun||forms.subject)&&!scope&&rest.length&&rest.every((x,i)=>phrase(x)||(i===rest.length-1&&i>0&&x.op==='or'&&x.parts.every(phrase)))){
       return subject()+' ש'+rest.map((x,i)=>(i?' <strong>ו</strong>':'')+point(x)).join('');
     }
   }
 
   // With no vocabulary, state the shared scope once. Lists distinguish
   // Boolean alternatives from a single name containing a conjunction.
-  const scope=r.roles.map(([,s])=>name(lex.sort(s))).join(' ו');
+  const labels=r.roles.map(([,s])=>lex.sort(s));
+  if(new Set(labels).size!==labels.length)return null;
+  const scope=join(labels.map(name),'ו');
   // For a person and one other role, the latter supplies the context.
   // No identifier, title or source text is used to infer a legal meaning.
-  if(r.roles[0][1]==='אדם' && r.roles.length<=2 && tree.parts){
+  if(r.roles.length===1&&labels[0]==='מקרה')return 'אם '+point(tree);
+  if(!shared && forms?.actor && tree.parts){
+    const [subject,...others]=labels;
+    const about=join(others.map(name),'ול');
+    const quantifier=tree.op==='or'?'לפחות אחד מאלה':'כל אלה';
+    const verb=tree.op==='or'?'מתקיים':'מתקיימים';
+    const pronoun=forms.gender==='f'?'לגביה':'לגביו';
+    return name(subject)+' ש<strong>'+verb+' '+pronoun+'</strong>, ביחס ל'+about+', '+quantifier+':'+list(tree.parts,point);
+  }
+  if(shared && r.roles[0][1]==='אדם' && r.roles.length<=2 && tree.parts){
     const subject=r.roles.length===2?'לעניין '+name(lex.sort(r.roles[1][1]))+', אדם':'אדם';
     const quantifier=tree.op==='or'?'מתקיים בו לפחות אחד מאלה':'מתקיימים בו כל אלה';
     return subject+' ש<strong>'+quantifier+'</strong>:'+list(tree.parts,point);

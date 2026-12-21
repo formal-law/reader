@@ -46,9 +46,9 @@ export function printer(words, register) {
   return expr;
 }
 
-// Factor only an identical ordered tuple. Keep the original nodes, including
-// negation and grouping, so that presentation can be audited occurrence by occurrence.
-export function sharedFrame(rule, lookup) {
+// Project a call onto the ordered heading roles it uses. The short form
+// requires every role. A subset has to be named explicitly by the renderer.
+export function sharedFrame(rule, lookup, {subsets=false}={}) {
   if (rule.coverage || rule.clauses.length !== 1 || !rule.roles.length) return null;
   const sorts = rule.roles.map(([,s]) => s);
   if (new Set(sorts).size !== sorts.length) return null;
@@ -68,10 +68,12 @@ export function sharedFrame(rule, lookup) {
     if (call[0] !== 'call') return null;
     const [,predicate,args] = call;
     const fields = lookup(predicate)?.roles;
-    if (!fields || fields.length !== sorts.length || args.length !== sorts.length) return null;
-    if (!args.every(([kind,x],i) => kind === 'role' && x === rule.roles[i][0] &&
-        fields[i][1] === sorts[i])) return null;
-    return {op,call};
+    if (!args.length || fields?.length !== args.length) return null;
+    if (!subsets && args.length !== sorts.length) return null;
+    const slots = args.map(([,x]) => roles.indexOf(x));
+    if (!args.every(([kind],i) => kind === 'role' && slots[i] >= 0 &&
+        (!i || slots[i-1] < slots[i]) && fields[i][1] === sorts[slots[i]])) return null;
+    return {op,call,slots};
   }
   return visit(clause.body);
 }
