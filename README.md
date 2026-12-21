@@ -1,6 +1,6 @@
 # Hereby reader
 
-Run `python3 -B pack_reader.py reader.pyz` to package the offline renderer, then `python3 -B reader.pyz publication.json --out index.html`. Run `python3 -B publish_book.py BOOK --law PATH --out publication.json` to export a book with Hereby. The bundled runtime and renderer come from Hereby revision `20dcd40`.
+Run `python3 -B pack_reader.py reader.pyz` to package the offline renderer, then `python3 -B reader.pyz publication.json --out index.html`. Run `python3 -B publish_book.py BOOK --law PATH --out publication.json` to export a book with Hereby. The bundled runtime and renderer come from Hereby revision `52e112a`.
 
 ## Rule fragments
 
@@ -316,6 +316,24 @@ syntax nodes. To require a structured sentence for every definition use
 `--strict`. Otherwise the tool reports each fallback and continues.
 A successful run measures structural coverage only. It neither translates
 identifiers nor checks the phrasing of the text.
+
+### Compare with controlled publication
+
+Run `node tools/check_projection.mjs collection.json` with a collection
+exported by Hereby's `views/audit.py --export`. The test associates each
+call in a fragment with a single occurrence in [reading.mjs](reading.mjs)
+and resolves each variable in the active scope. It checks the same
+occurrences against every controlled language and style using
+[wording.mjs](wording.mjs). A question evaluated in two records must
+have two addresses, even when the page prints a single phrase. Whether
+a description of evidence mentions a further claim is a choice in the
+controlled vocabulary. It introduces no test in the fragment.
+
+The report counts definitions accepted by the Hebrew sentence planner,
+including those with literal predicate names, separately from whole
+definitions requiring the explicit printer. Neither count measures
+fluency. A checked publication must keep the Hereby rule tree alongside
+its words for this comparison.
 
 ### Lexical choices and references
 
