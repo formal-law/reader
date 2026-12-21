@@ -31,16 +31,22 @@ export function fieldForm(noun,request,introducing=false){
 
 // Resolve the argument contract before selecting a verb. A fixed piece
 // belongs to the predicate. It can never fill an argument position.
-export function inflect(entry,fields,nouns,negative,{relative=false,implicit=false}={}) {
+export function inflect(entry,fields,nouns,negative,{relative=false,implicit=false,introducing=false}={}) {
   const {lemma,tense,subject,complements=[],columns}=entry;
   const objects=complements.filter(x=>typeof x!=='string');
   const order=argumentOrder(fields,[subject,...objects.map(x=>x[1])],columns);
   if(!order||nouns.some(n=>!n||!Object.hasOwn(same,n.agreement)))return null;
   const [head]=order;
   const agreement=nouns[head].agreement;
-  const word=conjugate(lemma,tense,agreement,negative);
-  if(!word)return null;
-  const parts=[{position:head,text:relative||implicit?'':mention(nouns[head],'',false)},word];
+  const verb=conjugate(lemma,tense,agreement,negative);
+  if(!verb)return null;
+  // יש ועדה שחתמה ... introduces a participant, without a definite
+  // article. A proper name or plural cannot introduce one in this way.
+  if(introducing&&(relative||implicit||negative||nouns[head].labelled||
+    !['m','f'].includes(agreement)))return null;
+  const word=introducing?'ש'+verb:verb;
+  const subjectText=introducing?nouns[head].text:relative||implicit?'':mention(nouns[head],'',false);
+  const parts=[{position:head,text:subjectText},word];
   let i=1;
   for(const spec of complements){
     if(typeof spec==='string'){

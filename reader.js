@@ -50,10 +50,14 @@ function annotateLayout(block,cell,lang,count){
     mark(lead.at(-1),block.unless||block.attached?null:' '+ending+' ','if');
     if(lang==='en')cell.classList.add('sentence');
   }
-  if(block.kind!=='clause')return;
-  const boundary=bindingBoundary(block);
-  if(!boundary)return;
+  if(block.kind!=='clause'||block.introduced||block.witnessScope)return;
   const intro=spans.find(el=>el.word.part.kind==='witness');
+  if(!intro)return;
+  const boundary=bindingBoundary(block);
+  if(!boundary){
+    if(t('someValues',lang))mark(intro,t('someValues',lang),'exists');
+    return;
+  }
   const seam=spans.find(el=>el.word.part===boundary);
   mark(intro,t('match',lang),'bind');
   mark(seam,t('same',lang),'require');
@@ -278,7 +282,7 @@ function startReader(book,e,which,params,slug,jump){
   else if(params.has('case'))openDesk('case');
   else if(params.has('ask')){
     openDesk('quick');
-    view.query.enter(params.get('ask'));
+    view.query.enter(params.getAll('ask'));
   }else if(params.has('rule')){
     const block=headOf(e,native,params.get('rule'));
     if(block){

@@ -1,6 +1,12 @@
 # Hereby reader
 
-Run `python3 -B pack_reader.py reader.pyz` to package the offline renderer, then `python3 -B reader.pyz publication.json --out index.html`. Run `python3 -B publish_book.py BOOK --law PATH --out publication.json` to export a book with Hereby. The bundled runtime and renderer match Hereby revision `f89dd06`.
+Run `python3 -B pack_reader.py reader.pyz` to package the offline renderer, then `python3 -B reader.pyz publication.json --out index.html`. Run `python3 -B publish_book.py BOOK --law PATH --out publication.json` to export a book with Hereby. The bundled runtime and renderer match Hereby revision `3f29c97`.
+
+In the collection, repeat `ask` in a book link to compare answers. For
+example, `#inspection?ask=grant(port)&ask=rebate(port)` shows which
+payments can be due together. Each row replays one possible case. In
+`#filing?rule=credit.via&inspect=represents` expand the library fields
+to compare the formal argument names with the local declaration.
 
 ## Rule fragments
 
@@ -488,6 +494,20 @@ inspector can follow `origin.describedBy` back to the first call.
 The link ends with the group, even when a later condition uses the same
 variable. Run `node register/check-verbs.mjs` for field reversals, both
 connectives and all four sign combinations.
+
+### Keeping one witness or two
+
+Both renderers use `subjects.mjs`. A person who visits a site and
+signs its report is one witness. Someone visiting and someone signing
+is a different condition. The planner restores the missing subject of
+each verb at the field specified for that predicate, then compares the
+result with the original clause and witness list. The register
+adapter uses its inflection and noun vocabulary for the words. The
+collection uses the controlled dictionary and a checked subject field.
+An unknown form or competing reference keeps both participants visible.
+
+Run `node register/check-verbs.mjs` to exercise a committee in different
+argument positions, two local choices and a competing participant.
 
 ### Linking separate choices
 

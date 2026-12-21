@@ -1,10 +1,15 @@
 // Realize a licensed sentence using the book's own predicate phrases.
 // Every emitted word inherits a controlled occurrence. A suffix may
 // represent several silent arguments, which remain independently bound.
-import {provisionPlan} from './provision.mjs';
+import {lexicalEntry,lexicalForm,provisionPlan} from './provision.mjs';
+import {distinctIntroductions,subjectPlan} from './subjects.mjs';
+import {declarations} from './declarations.mjs';
 import {nameParticipant} from './identity.mjs';
 
 const englishProvision={
+  joinSubjects:' and ', relativeSubject:word=>' '+word+' ',
+  witnesses:n=>n===1?'there is ':'there are ',
+  exists:'there is ', such:' such that ', all:'all of the following hold —',
   opening:text=>text,
   relative:({actor,verb})=>({subject:actor.subject,verb}),
   // With singular "they" the verb itself would need a plural form.
@@ -17,6 +22,9 @@ const englishProvision={
   }
 };
 const hebrewProvision={
+  joinSubjects:' ו', relativeSubject:word=>' '+word,
+  witnesses:()=> 'יש ',
+  exists:'יש ', such:' כך ש', all:'מתקיימים כל התנאים הבאים —',
   // The object in the controlled wording is definite. An indefinite
   // direct object does not take את. With a prefix, join the new noun.
   opening:text=>text.replace(/ את $/,' ').replace(/([בלכמ])־$/,'$1'),
@@ -99,6 +107,129 @@ function realizeProvision(projection,plan,head,clause,explicit,forms,grammar,pre
   return [{...head,parts:opening,attached:!!plan.relation},{...clause,parts}];
 }
 
+// A declared grammatical subject can fill a gap in a relative and then
+// in the main predicate. Only the subject moves. Keep every other field
+// in its checked display position, including fields before it in the law.
+function realizeSubjects(projection,clause,block,explicit,style,forms,grammar,formSource,types,full) {
+  if (!forms?.nouns || !types || !grammar.relativeSubject || block.parts.some(p=>p.mention)) return;
+  const {dictionary,subjects}=style;
+  const {index}=projection;
+  function resolve(node,path) {
+    const call=index.byId.get(clause.body.id+path);
+    if (call?.node!==node || !lexicalEntry(dictionary,'subject '+call.name) ||
+        !lexicalEntry(dictionary,call.name)?.key?.includes('(')) return;
+    const fields=new Set([call.id,...call.args.map(x=>x.id)]);
+    const [subject,verb,...rest]=block.parts.filter(p=>fields.has(p.node));
+    if (subject?.kind!=='role' && subject?.kind!=='implicit' || verb?.node!==call.id ||
+        !verb.text.trim() || !verb.pattern.startsWith('$'+subject.slot+' ') ||
+        rest.some(p=>p.kind==='implicit' || p.change?.rules.includes('headings'))) return;
+    const position=subject.slot-1;
+    if (lexicalEntry(subjects,call.name)!==subject.slot ||
+        call.args[position]?.id!==subject.node || verb.change?.rules.includes('headings')) return;
+    const {roles}=index.byId.get(call.target);
+    if (roles.some(([,sort])=>types.carrier(sort)===null)) return;
+    return {position,roles,subject,verb,rest,lexicalKeys:[call.name,'subject '+call.name]};
+  }
+  const plan=subjectPlan(clause.node,resolve,types.comparable);
+  if (!plan) return;
+  const [a,b]=plan.groups;
+  const independent=b && a.field[1]===b.field[1];
+  const expanded=explicit.parts.slice(1).map(p=>p.text).join('').trim();
+  const word=(p,text,extra={})=>({...p,text,layout:true,expanded,formSource,...extra});
+  const parts=[block.parts[0]], names=[], rows=[], dot=block.parts.at(-1);
+  const blank={node:'',kind:'',text:' '};
+  const join=(path,text,binding)=>word(projection.words(clause.body.id+path)[0],text,{binding});
+  for (const [i,group] of plan.groups.entries()) {
+    const witness=plan.kind==='witness';
+    const quantifier=witness?clause.id+'.w':clause.body.id+group.path.slice(0,-2);
+    const id=witness?clause.witnesses[0].id:quantifier+'.l';
+    const binder=block.parts.find(p=>p.node===id);
+    if (binder?.kind!=='role' || group.main.frame.subject.target!==id ||
+        group.relative && group.relative.frame.subject.target!==id) return;
+    const name=binder.text.replace(/^‹|›$/g,'');
+    const noun=lexicalEntry(forms.nouns,name);
+    if (!lexicalForm(noun?.introduce) || group.relative && !lexicalForm(noun.relative)) return;
+    names.push(noun.introduce);
+    const binding=group.relative?'commonSubject':independent?'independentSubjects':'oneSubject';
+    // In the longer reading the list is inside the binder when the
+    // individual must be shared, outside when the two choices are free.
+    // Every use, including the grammatical subject, stays visible.
+    if (full) {
+      if (group.main.frame.subject.kind==='implicit'||group.relative?.frame.subject.kind==='implicit') return;
+      const complete=({frame:f})=>[f.subject,f.verb,...f.rest,dot];
+      const marker=block.parts.find(p=>p.node===quantifier);
+      const where=witness?marker:block.parts.find(p=>p.node===quantifier&&p.kind==='where');
+      if (!marker||!where) return;
+      const start=[word(marker,grammar.exists,{binding}),
+        word(binder,'‹'+noun.introduce+'›',{grammar:'',binding}),word(where,grammar.such,{binding})];
+      if (group.relative) rows.push({kind:'and',parts:[...start,join(group.path,grammar.all,binding)],
+        items:[{parts:complete(group.relative)},{parts:complete(group.main)}]});
+      else rows.push({parts:[...start,...complete(group.main)]});
+      continue;
+    }
+    // Repeating an indefinite noun in one sentence can still suggest
+    // a single participant. Give each same-sort introduction its own row.
+    const line=independent?[]:parts;
+    if (!independent) line.push(i?join('',grammar.joinSubjects):blank);
+    line.push(word(binder,'‹'+noun.introduce+'›',{grammar:'',covers:[quantifier],binding}));
+    const predicate=({subject,verb,rest,lexicalKeys})=>{
+      line.push({...subject,text:'',kind:'implicit',antecedent:id},
+        word(verb,verb.text.trimStart(),{covers:[subject.node],binding,lexicalKeys}),...rest);
+    };
+    if (group.relative) {
+      line.push(join(group.path,grammar.relativeSubject(noun.relative),binding));
+      predicate(group.relative.frame);
+    }
+    line.push(blank);
+    predicate(group.main.frame);
+    if (independent) rows.push({parts:[...line,dot]});
+  }
+  if (!distinctIntroductions(plan.groups,names)) return;
+  if (rows.length) {
+    const list=rows.length===1?rows[0]:{kind:'and',parts:[
+      join('',grammar.all,independent?'independentSubjects':undefined)],items:rows};
+    list.parts.unshift(block.parts[0],blank);
+    const flatten=r=>r.parts.concat(r.items?.flatMap(flatten)??[]);
+    return {...block,rows:list,parts:flatten(list),introduced:true};
+  }
+  parts.push(dot);
+  return {...block,parts,introduced:true};
+}
+
+// A witness may be a date, amount, recipient or other non-subject. The
+// quantifier still scopes over the whole clause. Introduce the binder
+// once, leaving every subsequent occurrence and every operator in place.
+function introduceWitnesses(clause,block,original,explicit,forms,grammar,formSource) {
+  const {witnesses,id}=clause;
+  if (!forms?.nouns || !grammar.witnesses || !witnesses.length ||
+      witnesses.length>2 || block.rows || block.introduced) return;
+  const {parts}=block;
+  const marker=parts.find(p=>p.kind==='witness'&&p.node===id+'.w');
+  if (!marker || parts[0]?.kind!=='label') return;
+  const labels=witnesses.map(w=>parts.find(p=>p.node===w.id&&p.kind==='role'));
+  if (labels.some(p=>!p)) return;
+  const names=labels.map(p=>lexicalEntry(forms.nouns,p.text.replace(/^‹|›$/g,''))?.introduce);
+  // Two roles can range over the same domain. They still need different
+  // expressions here, even when the eventual values happen to coincide.
+  if (!names.every(lexicalForm) ||
+      new Set(names.map(s=>s.normalize('NFC').toLowerCase().trim().replace(/\s+/gu,' '))).size!==names.length) return;
+  const from=parts.indexOf(labels.at(-1))+1;
+  // Layout may already have shortened an equality in the body. Compose
+  // with that work only when the entire introduction is still intact.
+  const prefix=parts.slice(0,from+2);
+  if (prefix.some((p,i)=>p!==original.parts[i]) || parts[from]?.text!==',' ||
+      parts[from+1]?.text!==' ' || labels.some(p=>!parts.slice(from).some(q=>q.target===p.node))) return;
+  const expanded=explicit.parts.slice(1).map(p=>p.text).join('').trim();
+  const word=(p,text)=>({...p,text,expanded,layout:true,formSource,binding:'witnessScope'});
+  const intro=[parts[0],parts[1],word(marker,grammar.witnesses(labels.length))];
+  for (const [i,p] of labels.entries()) {
+    if (i) intro.push(word(marker,grammar.joinSubjects));
+    intro.push(word(p,'‹'+names[i]+'›'));
+  }
+  intro.push(word(marker,grammar.such));
+  return {...block,parts:[...intro,...parts.slice(from+2)],witnessScope:true};
+}
+
 // Compose before the final checkedLayout pass. Unsupported books keep
 // their existing layout. The explicit text is still the recovery target.
 export function composeProvisions(projection,blocks,edition,lang,options) {
@@ -106,10 +237,25 @@ export function composeProvisions(projection,blocks,edition,lang,options) {
   const forms=edition.forms?.[lang];
   if (!projection || !grammar) return blocks;
   const {index}=projection, result=blocks.slice();
+  const types=edition.structure && declarations(edition.structure);
   const styles=edition.styles[lang], replacements=new Map(styles.versions['']);
   const explicit=i=>replacements.has(i)?styles.blocks[replacements.get(i)]:edition[lang][i];
-  index.paragraphs.forEach(({head},i)=>{
-    if (!head) return;
+  const full=options.coordinate===false;
+  index.paragraphs.forEach((paragraph,i)=>{
+    const {head}=paragraph;
+    if (paragraph.op==='clause') {
+      const sentence=realizeSubjects(projection,paragraph,projection.blocks[i],explicit(i),
+        styles,forms,grammar,edition.formsSource,types,full);
+      if (sentence) {
+        if (!full) options.available?.();
+        if (full || options.shorten) result[i]=sentence;
+      }
+      if (!sentence)
+        result[i]=introduceWitnesses(paragraph,result[i],projection.blocks[i],explicit(i),
+          forms,grammar,edition.formsSource)??result[i];
+      return;
+    }
+    if (!head || full) return;
     const fixed=nameParticipant(projection,head,projection.blocks[i],projection.blocks[i+1],styles.dictionary);
     if (fixed) {
       options.available?.();

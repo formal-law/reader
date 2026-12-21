@@ -129,6 +129,31 @@ const repeat=rule(heading,['and',sent,sent]);
 assert.equal(strip(render(repeat)).split('אדם א׳ מסר').length,3);
 console.log('Shared verb subjects, reversed fields, rival subjects and independent negations passed.');
 
+// A witness can be carried across the two verbs. Two separately bound
+// councils with the same spelling must each be introduced by their own
+// quantifier. Both scopes and argument positions survive into the HTML.
+const someCouncil=body=>['some','c','Council',body];
+const joint=['and',signed,decision()];
+const split=['and',someCouncil(signed),someCouncil(decision())];
+for(const [body,witnesses,common,quantifiers] of [
+  [joint,[meeting[0]],true,0],[someCouncil(joint),[],true,1],[split,[],false,2]
+]){
+  const r=rule([meeting[1]],body,witnesses),uses=[],sources=[];
+  const text=reading(r,decisions,(_,env,origin)=>uses.push({env,origin})-1,piece=>{
+    if(piece.kind==='some')sources.push(piece.source);
+  });
+  assert.equal(strip(text),'אם יש ועדה שחתמה על המסמך'+
+    (common?' ואישרה':' וכן יש ועדה שאישרה')+' את המסמך');
+  assert.deepEqual(sources,!quantifiers?[]:quantifiers===1?[body]:[body[1],body[2]]);
+  assert.deepEqual(uses.map(s=>s.env),[[meeting[1],meeting[0]],[meeting[1],meeting[0]]]);
+  assert.deepEqual(uses.map(s=>s.origin.identities),[[1,0],[0,common?1:2]]);
+  assert.deepEqual(uses[1].origin.describedBy,common?[null,{key:0,position:0}]:undefined);
+  const linked=sentence(r,decisions);
+  assert(matchesClause(linked,r.clauses[0]));
+  assert(!matchesClause(linked,{body:common?split:someCouncil(joint),witnesses}));
+}
+console.log('One council and two local choices keep distinct introductions and exact operator links.');
+
 // A named institution is a real argument, even when the heading omits it.
 // A literal embedded in the verb frame cannot acquire this provenance.
 const agency=[['item','Item'],['sender','Person'],['recipient','Authority']];

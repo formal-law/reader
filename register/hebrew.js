@@ -1,6 +1,7 @@
 import {escape as esc, name, clausePlan, relativeSubject} from './structure.js';
 import {occurrence,template,labelled,conclusion} from './atom.js';
 import {declarations} from './declarations.js';
+import {distinctIntroductions,subjectPlan} from './subjects.mjs';
 import {vocabulary} from './vocabulary.js';
 import {boundedValue,tablePlan,membership,description} from './plan.js';
 import {describe,describeValue} from './descriptions.js';
@@ -380,6 +381,45 @@ function realize(r,lex,plan,{conditionOnly=false,labelledTypes=new Set(),table=n
   }
   const language={lex,word,role,mark,fill,verb,names};
 
+  // Use the same introduction plan as a published controlled book.
+  // The fragment adapter derives its subject from a checked verb frame.
+  // Walk the clause plan by occurrence, since sibling scopes can use
+  // exactly the same variable names and even the same literal tree.
+  function introductions(){
+    const at=path=>path.split('.').slice(1).reduce((t,step)=>
+      t?.op==='some'&&step==='r'?t.body:t?.parts?.[step==='l'?0:1],tree);
+    const proposal=subjectPlan(clause,(node,path)=>{
+      const term=at(path);
+      if(term?.source!==node)return;
+      const atom=verb(term);
+      if(!atom||!simple(atom.parts))return;
+      return {term,position:atom.origin.syntax.subject,roles:lex.lookup(node[1]).roles};
+    },lex.types.comparable);
+    if(!proposal)return;
+    const names=[],pieces=[];
+    const witness=proposal.kind==='witness';
+    for(const {relative,main,field,path} of proposal.groups){
+      const local=witness?null:at(path.slice(0,-2));
+      const slot=witness?r.roles.length:local.binding.slot;
+      const start=relative??main;
+      if(start.frame.term.slots[start.position]!==slot||main.frame.term.slots[main.position]!==slot)return;
+      const first=verb(start.frame.term,{introducing:true});
+      if(!first)return;
+      names.push(first.origin.mentions[start.position]);
+      let body=first;
+      if(relative){
+        const next=verb(main.frame.term,{implicit:true});
+        if(!next)return;
+        first.origin.introduces=start.position;
+        body=form('and',[first,cue(' ו'),next],{sharedSubject:slot});
+      }
+      const parts=[cue('יש'),' ',body];
+      pieces.push(witness?form('witness',parts,{slot}):form('some',parts,{slot,value:field,source:local.source}));
+    }
+    if(!distinctIntroductions(proposal.groups,names))return;
+    return pieces.length===1?pieces[0]:form('and',[pieces[0],cue(' וכן '),pieces[1]]);
+  }
+
   function quantified(x,negative=false,continuation=false){
     const {slot,variable,sort}=x.binding;
     const exists=x.op==='some';
@@ -604,6 +644,12 @@ function realize(r,lex,plan,{conditionOnly=false,labelledTypes=new Set(),table=n
       return {...wrap(scope+start,text),witnessSlot:slot};
     }
     const scope=join(refs.slice(0,r.roles.length).map(fieldName),'ו');
+    const introduced=introductions();
+    if(introduced){
+      const context=scope&&!conditionOnly&&!subject&&r.roles.some((_,i)=>!bindings[i].uses.length);
+      const phrase=wrap((context?'לעניין '+scope+', ':'')+start,introduced);
+      return clause.witnesses.length?{...phrase,witnessSlot:r.roles.length}:phrase;
+    }
     if(tree.op==='compare'&&!clause.witnesses.length&&plan.bindings.every(b=>b.uses.length))
       return wrap(start,point(tree));
     const witnesses=refs.slice(r.roles.length,env.length);
