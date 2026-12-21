@@ -1,5 +1,6 @@
 import {escape as esc, name, clausePlan, relativeSubject} from './structure.js';
 import {occurrence,template,labelled} from './atom.js';
+import {vocabulary,signature} from './vocabulary.js';
 import {boundedValue,tablePlan} from './plan.js';
 import {dateLiteral, tests, calendarTests, datePredicate, limits, literal, compare, comparison} from './measurements.js';
 import {inflect} from './inflection.js';
@@ -9,25 +10,14 @@ import {form, html, matchesClause, cue} from './layout.js';
 // refer to a person, so the shared entries apply only to a person column.
 const persons=new Set(['שוטר','סוהר','חייל','עובד','מעסיק','עובד_ציבור','שופט','שר',
   'בעל_מניות','קטין','בגיר','תושב','אזרח','רופא','עורך_דין','מאבטח','מנהל']);
-const signature = r => r.roles.map(([,sort])=>sort).join(',');
 const spaced = s => s.replaceAll('_',' ').replace(/([א-ת])([0-9]{4})(?![0-9])/gu,'$1 $2');
 
 // Reuse labels only in the edition that defines the symbols. A shortened
 // name which collides with another symbol keeps its identifying prefix.
 export function lexicon(doc,dict={},analyzeKeys) {
-  const {inputs,relations}=doc;
   const keys=analyzeKeys?.(doc);
-  const lookup=new Map(), labels=new Map(), seen=new Map();
-  const frame=r=>dict.frames?.[signature(r)];
-  for(const r of [...inputs,...relations]){
-    lookup.set(r.name,r);
-    const label=frame(r)?.words[r.name]?.label || spaced(dict.namespace?r.name.replace(dict.namespace,''):r.name);
-    labels.set(r.name,label);
-    seen.set(label,(seen.get(label)||0)+1);
-  }
-  for(const [key,label] of labels)if(seen.get(label)>1 && !frame(lookup.get(key))?.words[key]?.label)
-    labels.set(key,spaced(key));
-  const term=k=>labels.get(k)||spaced(k);
+  const symbols=vocabulary(doc,dict,{spell:spaced,defaults:r=>
+    signature(r)==='אדם'&&persons.has(r.name)?{personNoun:spaced(r.name)}:undefined});
   const sort=s=>Object.hasOwn(dict.sorts??{},s)?dict.sorts[s]:spaced(s);
   const noun=(s,text,labelled)=>{
     if(!Object.hasOwn(dict.nouns??{},s))return null;
@@ -45,7 +35,7 @@ export function lexicon(doc,dict={},analyzeKeys) {
     value.replace(/\B(?=(?:[0-9]{3})+(?![0-9]))/g,','):value;
   const calendar=s=>dict.calendar?.includes(s)===true;
   const unique=(id,slot)=>keys?.forRelation(id).find(f=>f.value===slot&&f.total);
-  return {term,sort,noun,proper,digits,frame,calendar,unique,lookup:k=>lookup.get(k)};
+  return {...symbols,sort,noun,proper,digits,calendar,unique};
 }
 
 // Only negate a finite verb directly when its scope is unambiguous.
@@ -189,17 +179,16 @@ function realize(r,lex,plan,conditionOnly,labelledTypes=new Set(),table=null){
   if(new Set(refs.slice(0,env.length)).size!==env.length||
      bindings.some(b=>b.outer?.some(i=>refs[i]===refs[b.slot])))return null;
   const forms=lex.frame(r);
-  function word(x){
-    const id=x.call[1], entry=lex.lookup(id);
-    const local=lex.frame(entry)?.words[id];
-    if(local)return local;
-    if(signature(entry)==='אדם'&&persons.has(id))return {personNoun:spaced(id)};
-  }
+  const word=x=>x.call&&lex.word(x.call[1]);
   const phrase=x=>x.call&&word(x)?.[x.op==='not'?'negative':'positive'];
   function role(slot,text='') {
     return form('role',[text],{value:bindings[slot].variable,slot});
   }
-  const mark=(x,words)=>occurrence(x,words,plan,refs);
+  function mark(x,words,construction){
+    const atom=occurrence(x,words,plan,refs);
+    atom.origin.wording=lex.wording(x.call[1],construction);
+    return atom;
+  }
   const argument=q=>q.op==='role'?refs[q.slot]:
     lex.proper(q.sort,q.value)?.text??'״'+q.value.replaceAll('_',' ')+'״';
   const names=x=>x.args.map(argument);
@@ -210,19 +199,19 @@ function realize(r,lex,plan,conditionOnly,labelledTypes=new Set(),table=null){
     const nouns=x.args.map(q=>q.op==='value'?lex.proper(q.sort,q.value):
       lex.noun(q.sort,refs[q.slot],refs[q.slot]!==types[q.slot]));
     const words=inflect(entry,lex.lookup(x.call[1]).roles,nouns,x.op==='not',{relative});
-    return words&&mark(x,words);
+    return words&&mark(x,words,'verb');
   }
   function finite(x){
     const atom=verb(x);
     return atom&&x.op==='not'?form('not',[atom]):atom;
   }
-  function premise(x,text,before='',after='') {
-    const atom=mark(x,text);
+  function premise(x,text,before='',after='',construction) {
+    const atom=mark(x,text,construction);
     return x.op==='not'?form('not',[before,atom,after]):atom;
   }
-  function fill(x,pattern,implicit=-1){
+  function fill(x,pattern){
     const args=names(x).map(ref=>bound&&ref==='אדם'?'אדם זה':ref);
-    return template(pattern,args,implicit);
+    return template(pattern,args);
   }
   function condition(x){
     const text=lex.term(x.call[1]);
@@ -270,7 +259,7 @@ function realize(r,lex,plan,conditionOnly,labelledTypes=new Set(),table=null){
       const slot=field?.slot-1;
       const nominal=field&&body.slots[slot]===amount&&body.slots.filter(i=>i===amount).length===1&&
         !body.slots.includes(null);
-      const parts=nominal?[cue('מספר'),' ',mark(body,fill(body,field.text,slot))]:
+      const parts=nominal?[cue('מספר'),' ',mark(body,fill(body,field.text),'counted')]:
         [cue('מספר הערכים מסוג'),' ',name(refs[amount]),' שעבורם ',point(body)];
       return form('count',parts,{value:value[0],slot:amount});
     }
@@ -350,10 +339,10 @@ function realize(r,lex,plan,conditionOnly,labelledTypes=new Set(),table=null){
       if(x.slots.includes(null))return premise(x,explicit(x),'',cue(' אינו מתקיים'));
       if(args.length===1&&word(x)?.personNoun){
         const subject=args[0]==='אדם'?'האדם':args[0];
-        return premise(x,{parts:[{position:0,text:subject},x.op==='not'?'אינו':'הוא',word(x).personNoun]});
+        return premise(x,{parts:[{position:0,text:subject},x.op==='not'?'אינו':'הוא',word(x).personNoun]},'','','class');
       }
       const pattern=word(x)?.[x.op==='not'?'negativePattern':'pattern'];
-      if(pattern)return premise(x,fill(x,pattern));
+      if(pattern)return premise(x,fill(x,pattern),'','','pattern');
       const label='״'+lex.term(x.call[1])+'״';
       if(bound)return premise(x,explicit(x),'',cue(' אינו מתקיים'));
       const atom=mark(x,label);
@@ -362,12 +351,12 @@ function realize(r,lex,plan,conditionOnly,labelledTypes=new Set(),table=null){
       atom.after=' חל'+about;
       return atom;
     }
-    if(phrase(x))return premise(x,phrase(x));
-    if(word(x)?.personNoun)return premise(x,(x.op==='not'?'אינו ':'הוא ')+word(x).personNoun);
+    if(phrase(x))return premise(x,phrase(x),'','','phrase');
+    if(word(x)?.personNoun)return premise(x,(x.op==='not'?'אינו ':'הוא ')+word(x).personNoun,'','','class');
     const text=lex.term(x.call[1]);
     if(x.op!=='not')return condition(x);
     if(past.has(text.split(' ')[0])&&!/(^| )(או|וגם|לא|אלא|ו[^ ]+)($| )/.test(text))
-      return premise(x,'לא '+text);
+      return premise(x,'לא '+text,'','','negation');
     return premise(x,'״'+text+'״','התנאי ',cue(' אינו מתקיים'));
   }
 
@@ -394,7 +383,8 @@ function realize(r,lex,plan,conditionOnly,labelledTypes=new Set(),table=null){
       const noun=word(subject)?.nominal;
       if(noun?.slot===head+1){
         const unique=noun.definite&&lex.unique(subject.call[1],head);
-        const lead=mark(subject,fill(subject,unique?noun.definite:noun.text,head));
+        const lead=mark(subject,fill(subject,unique?noun.definite:noun.text),'nominal');
+        lead.origin.introduces=head;
         if(unique)lead.origin.assumption=unique.bound.assumption;
         const inflected=verb(modifier,true);
         if(inflected&&inflected.origin.syntax.subject===dependent){
@@ -403,7 +393,7 @@ function realize(r,lex,plan,conditionOnly,labelledTypes=new Set(),table=null){
         const relativeVerb=modifier.call&&word(modifier)?.relative;
         if(relativeVerb&&relativeVerb.slot===dependent+1){
           // A definite subject needs an independent verb, not a restrictive relative.
-          const detail=mark(modifier,fill(modifier,relativeVerb.text,dependent));
+          const detail=mark(modifier,fill(modifier,relativeVerb.text),'relative');
           return wrap(start,form('relative',unique?[lead,' ',detail]:[cue('יש'),' ',lead,' ש',detail]));
         }
         if(modifier.op==='compare'&&lex.calendar(sort)){
@@ -435,8 +425,8 @@ function realize(r,lex,plan,conditionOnly,labelledTypes=new Set(),table=null){
     const first=parts[0], noun=first.op==='call'&&word(first)?.noun;
     if(first.op==='call'&&word(first)?.personVerb&&parts.length>1&&
        parts.slice(1).every(x=>x.op==='not'&&word(x)?.personNoun)){
-      const action=mark(first,word(first).personVerb);
-      const excluded=parts.slice(1).map(x=>mark(x,word(x).personNoun));
+      const action=mark(first,word(first).personVerb,'phrase');
+      const excluded=parts.slice(1).map(x=>mark(x,word(x).personNoun,'class'));
       return wrap('מי ש',form('except',[action,', ',cue('למעט'),' ',...sequence(excluded,cue(' או '))]));
     }
     const rest=noun?parts.slice(1):parts;
@@ -447,7 +437,7 @@ function realize(r,lex,plan,conditionOnly,labelledTypes=new Set(),table=null){
     }
     if((noun||forms.subject)&&!scope&&rest.length&&rest.every((x,i)=>phrase(x)||(i===rest.length-1&&i>0&&x.op==='or'&&x.parts.every(phrase)))){
       const modifiers=sequence(rest.map(y=>point(y)),cue(' ו'),cue(' ו'));
-      const parts=noun?[mark(first,noun),' ש',...modifiers]:modifiers;
+      const parts=noun?[mark(first,noun,'class'),' ש',...modifiers]:modifiers;
       return wrap(noun?'':esc(forms.subject)+' ש',tree.op==='and'?form('and',parts):parts[0]);
     }
   }

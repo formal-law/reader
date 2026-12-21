@@ -42,5 +42,6 @@ export function inflect(entry,fields,nouns,negative,{relative=false}={}) {
     if(!text)return null;
     parts.push({position,text});
   }
-  return {parts,syntax:{lemma,word,tense,agreement,subject:head,relative}};
+  const fixed=complements.filter(x=>typeof x==='string');
+  return {parts,syntax:{lemma,word,tense,agreement,subject:head,relative,fixed}};
 }

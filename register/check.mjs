@@ -57,7 +57,8 @@ const vocabulary=lexicon({inputs:[person,asset],relations:[relation]});
 const origins=[];
 const mixed=reading(relation,vocabulary,(_,__,origin)=>origins.push(origin));
 assert(strip(mixed).includes('האדם אינו שוטר'));
-assert.deepEqual(origins,[{negative:true,slots:[0],mentions:['האדם']},{negative:false,slots:[1]}]);
+assert.deepEqual(origins.map(({wording,...fields})=>fields),[{negative:true,slots:[0],mentions:['האדם']},{negative:false,slots:[1]}]);
+assert.deepEqual(origins.map(o=>o.wording.kind),['class','identifier']);
 assert.equal(print(withBody(['call','רשומה',[['role','פ']]]),vocabulary),null);
 
 const role=[roles[0]];
@@ -119,7 +120,7 @@ console.log('Clause origins, nested alternatives, enumeration and atomic fallbac
 const pair=[['א','אדם'],['ב','אדם']];
 const sent={name:'כתב',roles:pair};
 const writing=lexicon({inputs:[sent],relations:[]},{frames:{
-  'אדם,אדם':{words:{כתב:{pattern:'{1} כתב ל{2}'}}}
+  'אדם,אדם':{words:{כתב:{pattern:'{א} כתב ל{ב}'}}}
 }});
 const boundRule=(body,split=2)=>({roles:pair.slice(0,split),
   clauses:[{witnesses:pair.slice(split),body}]});
@@ -188,5 +189,7 @@ for(const [value,total,definite] of [[1,true,true],[1,false,false],[0,true,false
   assert.equal(text.includes('הבודק של המקום'),definite);
   assert.equal(text.includes('אם יש'),!definite);
   assert.equal(refs[0].assumption,definite?0:undefined);
+  assert.equal(refs[0].introduces,1);
+  assert.deepEqual(refs[1].describedBy,[null,{key:1,position:1}]);
 }
 console.log('Total, partial and wrong-slot bounds select the appropriate article.');

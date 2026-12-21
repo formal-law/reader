@@ -2,6 +2,7 @@
 // can be realized in any order, but each argument must occur exactly once.
 import {escape as esc} from './structure.js';
 import {form} from './layout.js';
+import {argumentOrder} from './plan.js';
 
 export function occurrence(node,wording,plan,references){
   const {call,scope,slots,args}=node;
@@ -37,20 +38,31 @@ export function occurrence(node,wording,plan,references){
   return form('call',nodes,{...fields,realized:true,separator});
 }
 
-export function template(pattern,args,implicit=-1){
-  const parts=[];
-  if(implicit>=0)parts.push({position:implicit,text:''});
+// Each placeholder names a declared field or gives a one-based index.
+// A relative, noun or count can realize one argument in its binder.
+export function compilePattern(pattern,fields,columns,subject){
+  if(typeof pattern!=='string')return null;
+  const literals=[],refs=subject===undefined?[]:[subject];
   let start=0;
-  for(const match of pattern.matchAll(/\{(\d+)\}/g)){
-    const position=Number(match[1])-1;
-    parts.push(pattern.slice(start,match.index),{position,text:args[position]});
+  for(const match of pattern.matchAll(/\{([^{}]+)\}/gu)){
+    const ref=match[1];
+    refs.push(/^[0-9]+$/.test(ref)?Number(ref):ref);
+    literals.push(pattern.slice(start,match.index));
     start=match.index+match[0].length;
   }
-  parts.push(pattern.slice(start));
-  const positions=parts.filter(x=>typeof x!=='string').map(x=>x.position).sort((a,b)=>a-b);
-  if(positions.length!==args.length||positions.some((i,j)=>i!==j))
-    throw Error('Each argument must occur once in '+pattern);
-  return {parts,separator:'',implicit:implicit<0?undefined:implicit};
+  literals.push(pattern.slice(start));
+  if(literals.some(s=>s.includes('{')||s.includes('}')))return null;
+  const order=argumentOrder(fields,refs,columns);
+  if(!order)return null;
+  const implicit=subject===undefined?undefined:order.shift();
+  return {literals,order,implicit};
+}
+
+export function template({literals,order,implicit},args){
+  const parts=implicit===undefined?[]:[{position:implicit,text:''}];
+  order.forEach((position,i)=>parts.push(literals[i],{position,text:args[position]}));
+  parts.push(literals.at(-1));
+  return {parts,separator:'',implicit};
 }
 
 // Label and arguments are data, so never parse braces in them as syntax.

@@ -267,3 +267,30 @@ syntax nodes. To require a structured sentence for every definition use
 `--strict`. Otherwise the tool reports each fallback and continues.
 A successful run measures structural coverage only. It neither translates
 identifiers nor checks the phrasing of the text.
+
+### Lexical choices and references
+
+`register/vocabulary.js` indexes entries by predicate and declared field
+sorts. A template may contain named fields such as
+`{sender} שלח ל{recipient}`. It follows those fields even if the declaration
+switches their order. Numbers such as `{1}` index fields from one. When
+a sort repeats, numbers require a `columns` list containing the complete
+sequence of field names, including an empty string for each unnamed
+field. The same rule applies to the omitted slot of a relative, nominal
+or counted noun. A changed convention, missing argument, repeated field
+or missing placeholder disables that construction. See
+`node register/check-vocabulary.mjs`.
+
+The callback's `origin.wording` carries the chosen construction and its
+source. An identifier from the syntax, a shortened name, a lexical pattern
+and an inflected verb can all have the same meaning. Vocabulary entries
+can have a `source` such as `shared` or `book`. In a verb frame,
+`origin.syntax.fixed` lists the literal complements with no argument.
+A role filled with a proper name still occupies an argument position.
+
+Where a noun introduces a variable the callback marks its zero-based
+position in `origin.introduces`. For a later occurrence in that sentence
+`origin.describedBy[i]` can give the earlier callback's `key` and the
+argument `position` introducing argument i. Null entries have no such
+description. The reference uses the actual binding in the sentence.
+Callback keys are local to the rendered document.

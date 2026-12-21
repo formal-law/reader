@@ -74,6 +74,9 @@ function declarations(node){
 // Markup may surround several semantic parts. Keep their source order
 // and let only the lexical adapter pick the order inside an atom.
 export function html(phrase, register, annotate) {
+  // The callback's keys belong to this rendering alone. Share a
+  // description by binding identity within this ground, never by name.
+  const descriptions=new Map();
   function emit(piece,parent,outer=[]) {
     if(typeof piece==='string')return piece;
     if(piece.indicator!==undefined){
@@ -84,7 +87,12 @@ export function html(phrase, register, annotate) {
       return '<strong'+compare+target+'>'+piece.indicator+'</strong>';
     }
     if(piece.kind==='call'){
-      const key=register(piece.call,piece.context,piece.origin);
+      const {identities,introduces}=piece.origin;
+      const describedBy=identities?.map(slot=>descriptions.get(slot)??null);
+      const origin=describedBy?.some(Boolean)?{...piece.origin,describedBy}:piece.origin;
+      const key=register(piece.call,piece.context,origin);
+      if(introduces!==undefined&&identities?.[introduces]!=null)
+        descriptions.set(identities[introduces],{key,position:introduces});
       const content=piece.realized?piece.parts.map(part=>{
         if(typeof part==='string')return part;
         const text=emit(part,piece);
