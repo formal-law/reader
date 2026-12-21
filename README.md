@@ -23,6 +23,29 @@ account for all heading roles as well. The planner leaves each call intact.
 A language adapter may then realize one noun with a relative clause. It
 cannot use this transformation for a disjunction or for independent witnesses.
 
+### What the renderer checks
+
+The planner in `register/plan.js` resolves identities against the scope
+of a clause. A language adapter builds a sentence from those bindings.
+The sentence consists of literal wording, operator cues and structured
+parts from `register/layout.js`. It can be inspected before producing HTML.
+For example, a proviso has one required expression followed by the
+excluded conditions. The same operator can be realized by different
+words depending on the language.
+
+`meaning(sentence)` expands the chosen sentence structure. The renderer
+compares the resulting expression with the original clause **before**
+registering any links. It accepts reassociation of adjacent conjunctions
+or adjacent disjunctions, keeping order and multiplicity. It checks nested
+connectives, signs, comparisons, arithmetic operands and local bindings.
+A mismatch selects the explicit printer. A host can give `reading` and
+`alternatives` a fourth callback to make the individual cues inspectable.
+
+This checks the sentence structure. It cannot establish the accuracy of a
+word, whether a pronoun sounds ambiguous to a human, or the fidelity of
+the author's interpretation. Those require separate review. The same
+distinction applies to the syntactic export and the executable book.
+
 ### Hebrew reading style
 
 `register/hebrew.js` takes the parsed declarations and optional lexical data. It needs no source quotation, case facts or book ID. The host selects any vocabulary. Bind terms by relation identity and ordered sorts. The grammatical subject, inflected words and namespace conventions are presentation data. The tree determines polarity, grouping and whether a noun can introduce the other conjuncts.
@@ -66,4 +89,4 @@ must qualify before any call is registered.
 
 Returning null means the host should render the explicit tree. Keep the original nodes for inspection in both modes.
 
-Run `node register/check.mjs` with Node 22. It checks a new vocabulary, alternatives in either order, lexical disjunction and conditions that must stay explicit.
+Run `node register/check.mjs` and `node register/check-layout.mjs` with Node 22. The suite checks altered grouping, changed polarity, arithmetic mutations, a new vocabulary, alternatives in either order, lexical disjunction and conditions that must stay explicit.
