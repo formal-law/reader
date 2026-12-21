@@ -26,6 +26,10 @@ export function lexicon({inputs,relations},dict={}) {
   return {term,sort,frame,lookup:k=>lookup.get(k)};
 }
 
+// Only negate a finite verb directly when its scope is unambiguous.
+// Unknown fragments stay quoted, including names with internal alternatives.
+const past=new Set(['חלפה','חלפו','נשלחה','הוגשה','הוגש','נשלח','נמסרה','נמסר',
+  'נפטר','נפטרה','ניתנה','נקבעה','התקבלה','התקבל','שולמה','התייצב','התקיימה']);
 const intro=op=>op==='or'?'מתקיים לפחות אחד מאלה':'מתקיימים כל אלה';
 function join(parts,conjunction){
   if(parts.length<2)return parts.join('');
@@ -51,8 +55,30 @@ export function reading(r,lex,register) {
     const n=register(x.call,r.roles,{negative:x.op==='not',slots:x.slots});
     return '<a class="predicate" data-call="'+n+'" href="#call-'+n+'">'+esc(text)+'</a>';
   }
-  function point(x){
-    if(x.parts)return '<strong>'+intro(x.op)+'</strong>:'+list(x.parts,point);
+  function condition(x){
+    const text=lex.term(x.call[1]);
+    return mark(x,/(^| )(או|וגם)($| )/.test(text)?'״'+text+'״':text);
+  }
+  function point(x,person=false){
+    if(x.parts){
+      // A conjunction of exclusions means none. A disjunction of
+      // exclusions only requires that at least one condition fail.
+      const bare=y=>y.op==='not'&&!word(y);
+      if(shared&&x.parts.every(bare)){
+        const lead=x.op==='and'?(person?'לא מתקיים בו אף אחד מאלה':'לא מתקיים אף אחד מאלה'):
+          (person?'לפחות אחד מהתנאים הבאים אינו מתקיים בו':'לפחות אחד מהתנאים הבאים אינו מתקיים');
+        return '<strong>'+lead+'</strong>:'+list(x.parts,condition);
+      }
+      if(shared&&x===tree&&x.op==='and'){
+        const cut=x.parts.findIndex(bare);
+        if(cut>0&&!x.parts.slice(0,cut).some(y=>y.parts)&&cut<=x.parts.length-2&&x.parts.slice(cut).every(bare)){
+          const required=cut===1?point(x.parts[0]):'<strong>'+(person?'מתקיימים בו כל אלה':intro('and'))+'</strong>:'+list(x.parts.slice(0,cut),point);
+          return required+(cut===1?', ':' ')+'<strong>ובלבד שלא יתקיים אף אחד מאלה</strong>:'+list(x.parts.slice(cut),condition);
+        }
+      }
+      const lead=person?(x.op==='or'?'מתקיים בו לפחות אחד מאלה':'מתקיימים בו כל אלה'):intro(x.op);
+      return '<strong>'+lead+'</strong>:'+list(x.parts,point);
+    }
     if(!shared){
       const refs=x.slots.map(i=>lex.sort(r.roles[i][1]));
       if(refs.length===1&&word(x)?.personNoun){
@@ -71,9 +97,10 @@ export function reading(r,lex,register) {
     if(phrase(x))return mark(x,phrase(x));
     if(word(x)?.personNoun)return mark(x,(x.op==='not'?'אינו ':'הוא ')+word(x).personNoun);
     const text=lex.term(x.call[1]);
-    const atomic=/(^| )(או|וגם)($| )/.test(text);
-    const label=mark(x,atomic?'״'+text+'״':text);
-    return x.op==='not'?'<strong>לא מתקיים</strong> '+label:label;
+    if(x.op!=='not')return condition(x);
+    if(past.has(text.split(' ')[0])&&!/(^| )(או|וגם|לא|אלא|ו[^ ]+)($| )/.test(text))
+      return mark(x,'לא '+text);
+    return 'התנאי '+mark(x,'״'+text+'״')+' <strong>אינו מתקיים</strong>';
   }
 
   // A noun may replace the subject only when it is itself a required,
@@ -119,8 +146,7 @@ export function reading(r,lex,register) {
   }
   if(shared && r.roles[0][1]==='אדם' && r.roles.length<=2 && tree.parts){
     const subject=r.roles.length===2?'לעניין '+name(lex.sort(r.roles[1][1]))+', אדם':'אדם';
-    const quantifier=tree.op==='or'?'מתקיים בו לפחות אחד מאלה':'מתקיימים בו כל אלה';
-    return subject+' ש<strong>'+quantifier+'</strong>:'+list(tree.parts,point);
+    return subject+' ש'+point(tree,true);
   }
   return 'לעניין '+scope+', אם '+point(tree);
 }

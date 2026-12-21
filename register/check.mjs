@@ -13,7 +13,7 @@ const calls=[];
 const html=print(rule,plain,calls);
 assert.deepEqual(calls,[call(0),call(1),call(3)]);
 assert(html.includes('״שוכר או חוכר״'));
-assert(html.includes('לא מתקיים'));
+assert(html.includes('אינו מתקיים'));
 assert.equal(html.match(/<li>/g).length,4);
 assert.equal(print(rule,lexicon({id:'different',inputs:inputs.toReversed(),relations:[rule]})),html);
 
@@ -67,4 +67,24 @@ const dictionary=lexicon({inputs:verbs,relations:[classified]}, {frames:{
 assert(print(classified,dictionary).includes('למעט'));
 const different={...withBody(['and',a,['or',b,c]]),roles:role};
 assert(!print(different,dictionary).includes('למעט'));
+const n=i=>['not',call(i)];
+for(const op of ['and','or']){
+  const trace=[];
+  const result=reading(withBody([op,n(0),n(1)]),plain,(node,_,origin)=>{
+    trace.push([node,origin.negative]);
+    return trace.length;
+  });
+  assert.deepEqual(trace,[[call(0),true],[call(1),true]]);
+  assert.equal(result.includes('אף אחד'),op==='and');
+  assert.equal(result.includes('לפחות אחד'),op==='or');
+  assert(result.includes('״שוכר או חוכר״'));
+}
+const trace=[];
+assert(print(withBody(['and',call(2),['and',n(0),n(1)]]),plain,trace).includes('ובלבד שלא'));
+assert.deepEqual(trace,[call(2),call(0),call(1)]);
+assert(!print(withBody(['and',call(2),['or',n(0),n(1)]])).includes('ובלבד שלא'));
+for(const [name,direct] of [['נשלחה_הודעה',true],['נשלחה_הודעה_או_תזכורת',false],['נשלחה_הודעה_והתקבלה',false]]){
+  const r=withBody(['not',['call',name,call(0)[2]]]);
+  assert.equal(print(r,lexicon({inputs:[symbol(name)],relations:[r]})).includes('לא נשלחה'),direct);
+}
 console.log('Scoped Hebrew readings, reordered alternatives and explicit fallbacks passed.');

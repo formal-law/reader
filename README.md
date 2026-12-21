@@ -12,6 +12,15 @@ Run `python3 -B pack_reader.py reader.pyz` to package the offline renderer, then
 
 `sharedFrame` factors out a repeated tuple only for one unguarded clause whose leaves use exactly the heading roles in the same order and with the same sorts. Repeated sorts, witnesses, constants, changed argument order, unknown calls and negated groups keep the explicit rendering. For different ordered subsets of the heading the reader names the participants again. Each typed phrase pattern must use every slot exactly once. For example, a two-place predicate may present the second participant before the first. The inspector still receives the original call. A negated group is never treated as a list of independent negative calls. The exclusion form needs a positive description of a person and individually negated class nouns on that same participant.
 
+For conditions on one shared tuple, the Hebrew reader can state the scope of
+negation once above a list. A conjunction of negative calls excludes every
+item. A disjunction of negative calls requires at least one item to fail.
+Only a final run of exclusions in a top-level conjunction can be introduced
+as a proviso. Each item retains its negative polarity in the inspector.
+Names with an internal alternative stay atomic. A small verb vocabulary
+allows direct negation in simple past-tense phrases. Other unfamiliar
+fragments keep a quoted condition name.
+
 Returning null means the host should render the explicit tree. Keep the original nodes for inspection in both modes.
 
 Run `node register/check.mjs` with Node 22. It checks a new vocabulary, alternatives in either order, lexical disjunction and conditions that must stay explicit.
