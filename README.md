@@ -11,7 +11,7 @@ Run `python3 -B pack_reader.py reader.pyz` to package the offline renderer, then
 `clausePlan(rule, lookup)` in `register/structure.js` analyzes one clause
 without looking at the language of the document. Each binding records its
 sort, position, scope and occurrences. The tree keeps references to source
-nodes, ordered argument slots and both operands of each comparison.
+nodes, ordered argument slots and both operands of each comparison. A zero-place claim has no implied participant.
 The frame specifies whether the heading tuple can be shared, only subsets
 are used in order, or arguments must stay explicit. An unsupported clause
 returns null before any occurrences are registered. This is a presentation
@@ -50,7 +50,7 @@ distinction applies to the syntactic export and the executable book.
 
 `register/hebrew.js` takes the parsed declarations and optional lexical data. It needs no source quotation, case facts or book ID. The host selects any vocabulary. Bind terms by relation identity and ordered sorts. The grammatical subject, inflected words and namespace conventions are presentation data. The tree determines polarity, grouping and whether a noun can introduce the other conjuncts.
 
-`sharedFrame` factors out a repeated tuple only for one unguarded clause whose leaves use exactly the heading roles in the same order and with the same sorts. Constant arguments in calls and unknown calls keep the explicit rendering. For different ordered subsets of the heading the reader names the participants again. Each typed phrase pattern must use every slot exactly once. For example, a two-place predicate may present the second participant before the first. The inspector still receives the original call. A negated group is never treated as a list of independent negative calls. The exclusion form needs a positive description of a person and individually negated class nouns on that same participant.
+`sharedFrame` factors out a repeated tuple only for one unguarded clause whose leaves use exactly the heading roles in the same order and with the same sorts. A constant argument always retains its identity. Unknown calls keep the explicit rendering. For different ordered subsets of the heading the reader names the participants again. Each typed phrase pattern must use every slot exactly once. For example, a two-place predicate may present the second participant before the first. The inspector still receives the original call. A negated group is never treated as a list of independent negative calls. The exclusion form needs a positive description of a person and individually negated class nouns on that same participant.
 
 When a type repeats or a clause binds a witness, the explicit frame
 keeps every argument. Each mention points to a slot in the heading followed
@@ -180,3 +180,24 @@ operator callback's `piece.outer` for enclosing quantifiers.
 
 Run `node register/check-scope.mjs` to check mixed quantifiers, binder
 capture, grouped negation, thresholds and universal conditions.
+
+### Participants and fixed values
+
+`register/atom.js` assigns a position to each argument occurrence in a
+lexical pattern, an inflected clause or an explicit argument list.
+Slots in the calling clause and positions in the called relation are
+different. In `sent(x,item,x)` the two mentions of x have distinct
+positions and the same slot. A constant has position and value, with
+`null` as its slot. Reversing arguments or changing a constant can
+therefore invalidate a sentence independently of its wording.
+
+A proper name needs a sort and a value in the host vocabulary. For
+example `values:{Authority:{Police:{text:'משטרת ישראל',agreement:'f'}}}`
+allows the authority to be realized in a verb frame. A fixed destination
+in a lexical entry alone is still part of the predicate. It cannot be
+selected as a participant of the rule.
+
+Separate grounds can use different local variables, including two
+independent variables with identical names. The heading keeps stable
+labels for its arguments across those grounds. A call receives the
+environment of its own ground only.

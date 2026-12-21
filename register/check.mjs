@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import {lexicon, reading, alternatives} from './hebrew.js';
 
+const strip=s=>s.replace(/<[^>]*>/g,'');
 const roles=[['פ','אדם'],['ד','דירה']];
 const symbol = name => ({name,roles});
 const inputs=['בעל_הדירה','שוכר_או_חוכר','גר_בדירה','פטור'].map(symbol);
@@ -23,7 +24,7 @@ for(const unsafe of [
   {...rule,clauses:[{body,witnesses:[['ע','עד']]}]},
   {...rule,roles:[['פ','אדם'],['ד','אדם']]},
   withBody(['call','גר_בדירה',call(2)[2].toReversed()]),
-  withBody(['call','גר_בדירה',[['role','פ'],['value','ד']]]),
+  withBody(['call','גר_בדירה',[['role','פ'],['unknown','ד']]]),
   withBody(['call','external',call(2)[2]]),
   withBody(['not',['call','external',call(2)[2]]]), withBody(['some','פ','אדם',call(2)])
 ]){
@@ -55,8 +56,8 @@ const relation=withBody(['and',['not',one],two]);
 const vocabulary=lexicon({inputs:[person,asset],relations:[relation]});
 const origins=[];
 const mixed=reading(relation,vocabulary,(_,__,origin)=>origins.push(origin));
-assert(mixed.includes('האדם אינו שוטר'));
-assert.deepEqual(origins,[{negative:true,slots:[0]},{negative:false,slots:[1]}]);
+assert(strip(mixed).includes('האדם אינו שוטר'));
+assert.deepEqual(origins,[{negative:true,slots:[0],mentions:['האדם']},{negative:false,slots:[1]}]);
 assert.equal(print(withBody(['call','רשומה',[['role','פ']]]),vocabulary),null);
 
 const role=[roles[0]];
@@ -102,7 +103,7 @@ assert.equal(groups.items.length,3);
 assert.deepEqual(sites,[[call(0),0,false],[call(0),1,false],[call(1),2,true],[call(2),2,false]]);
 assert(groups.items[2].includes('לפחות אחד'));
 const fail=()=>assert.fail('registered part of an unsupported rule');
-for(const tail of [{body:call(0),witnesses:roles},{body:['not',body],witnesses:[]}]){
+for(const tail of [{body:call(0),witnesses:roles},{body:['not',['call','external',call(0)[2]]],witnesses:[]}]){
   assert.equal(alternatives({...grounds,clauses:[...grounds.clauses,tail]},plain,fail),null);
 }
 assert.equal(alternatives({...grounds,coverage:call(0)},plain,fail),null);
@@ -130,10 +131,10 @@ const rendered=reading(boundRule(opposite,1),writing,(n,env,o)=>{
   return traceSlots.push([o.slots,o.witnesses]);
 });
 assert.deepEqual(traceSlots,[[[0,1],[false,true]],[[1,0],[true,false]]]);
-assert(rendered.includes('אדם א׳ כתב לאדם ב׳'));
-assert(rendered.includes('אדם ב׳ כתב לאדם א׳'));
+assert(strip(rendered).includes('אדם א׳ כתב לאדם ב׳'));
+assert(strip(rendered).includes('אדם ב׳ כתב לאדם א׳'));
 assert(!rendered.includes('אין זהות'));
-assert(print(boundRule(send('א','א')),writing).includes('אדם א׳ כתב לאדם א׳'));
+assert(strip(print(boundRule(send('א','א')),writing)).includes('אדם א׳ כתב לאדם א׳'));
 const same=['equal',['role','א'],['role','ב']];
 assert(print(boundRule(['and',opposite,['not',same]]),writing).includes('אין זהות'));
 assert(print(boundRule(same),writing).includes('יש זהות'));
@@ -155,7 +156,6 @@ const names=lexicon({inputs:events,relations:[]},{frames:{'מקום,אדם':{wor
 const at=(id,p)=>['call',id,[['role','מ'],['role',p]]];
 const restrict=(op,p='א')=>({roles:p==='א'?[place]:[place,['ב','אדם']],
   clauses:[{witnesses:[agent],body:[op,at('בדק','א'),at('חתם',p)]}]});
-const strip=s=>s.replace(/<[^>]*>/g,'');
 assert.equal(strip(print(restrict('and'),names)),'אם יש בודק למקום שחתם במקום');
 assert(!print(restrict('or'),names).includes('בודק'));
 assert(!print(restrict('and','ב'),names).includes('בודק'));

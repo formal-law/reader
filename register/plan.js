@@ -1,7 +1,7 @@
 // Build a clause plan before making any lexical choices. The source nodes
 // remain available for inspection. A slot belongs to this clause alone.
 export function clausePlan(rule,lookup) {
-  if(rule.coverage||rule.clauses.length!==1||!rule.roles.length)return null;
+  if(rule.coverage||rule.clauses.length!==1)return null;
   const clause=rule.clauses[0], env=clause.witnesses.length?rule.roles.concat(clause.witnesses):rule.roles;
   const bindings=env.map(([variable,sort],slot)=>({
     variable,sort,slot,scope:slot<rule.roles.length?'head':'witness',uses:[]
@@ -26,6 +26,12 @@ export function clausePlan(rule,lookup) {
     if(!b)return null;
     b.uses.push(node);
     return {op:'role',slot:b.slot,source:node,sort:b.sort};
+  }
+  function argument(node,scope,sort){
+    if(node[0]==='value'&&typeof node[1]==='string')
+      return {op:'value',value:node[1],sort,source:node,slot:null};
+    const ref=role(node,scope);
+    return ref&&(!sort||ref.sort===sort)?ref:null;
   }
   function quantity(node,scope){
     const [op,a,b]=node;
@@ -64,19 +70,21 @@ export function clausePlan(rule,lookup) {
     const call=op==='not'?a:source;
     if(call[0]==='equal'){
       ordered=false;
-      const left=role(call[1],scope),right=role(call[2],scope);
-      return left&&right&&left.sort===right.sort?
-        {op,slots:[left.slot,right.slot],source}:null;
+      const left=argument(call[1],scope),right=argument(call[2],scope);
+      if(!left||!right||!left.sort&&!right.sort||left.sort&&right.sort&&left.sort!==right.sort)return null;
+      left.sort??=right.sort;
+      right.sort??=left.sort;
+      return {op,args:[left,right],slots:[left.slot,right.slot],source};
     }
     if(call[0]!=='call')return null;
     const [,predicate,args]=call, fields=lookup(predicate)?.roles;
-    if(!args.length||fields?.length!==args.length)return null;
-    const refs=args.map(node=>role(node,scope));
-    if(refs.some((x,i)=>!x||x.sort!==fields[i][1]))return null;
+    if(fields?.length!==args.length)return null;
+    const refs=args.map((node,i)=>argument(node,scope,fields[i][1]));
+    if(refs.some(x=>!x))return null;
     const slots=refs.map(x=>x.slot);
-    if(slots.some((slot,i)=>i&&slots[i-1]>=slot))ordered=false;
+    if(slots.some((slot,i)=>slot===null||i&&slots[i-1]>=slot))ordered=false;
     if(slots.length!==env.length)complete=false;
-    return {op,call,slots,source,scope};
+    return {op,call,slots,args:refs,source,scope};
   }
   const tree=visit(clause.body,context);
   if(!tree||bindings.some(b=>b.scope==='witness'&&!b.uses.length))return null;
@@ -97,12 +105,12 @@ export function relativeSubject(plan){
   if(locals.length!==1||tree.op!=='and'||tree.parts.length!==2)return null;
   const [subject,modifier]=tree.parts;
   const {slot,sort}=locals[0];
-  if(!subject.call||subject.op!=='call'||!subject.slots.includes(slot)||
+  if(!subject.call||subject.op!=='call'||subject.slots.includes(null)||!subject.slots.includes(slot)||
      new Set(subject.slots).size!==bindings.length||subject.slots.length!==bindings.length)return null;
   const head=subject.slots.indexOf(slot);
   if(modifier.op==='compare'&&modifier.left.op==='role'&&modifier.left.slot===slot&&
      modifier.right.op==='value')return {subject,head,modifier,sort};
-  if(!modifier.call||modifier.op!=='call'||modifier.slots.filter(i=>i===slot).length!==1)return null;
+  if(!modifier.call||modifier.op!=='call'||modifier.slots.includes(null)||modifier.slots.filter(i=>i===slot).length!==1)return null;
   return {subject,head,modifier,sort,dependent:modifier.slots.indexOf(slot)};
 }
 

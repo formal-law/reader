@@ -1,6 +1,6 @@
 // Exercise explicit quantifiers with unrelated names and fresh vocabularies.
 import assert from 'node:assert/strict';
-import {lexicon, sentence, reading} from './hebrew.js';
+import {lexicon, sentence, reading, alternatives} from './hebrew.js';
 import {clausePlan, boundedValue} from './plan.js';
 import {matchesClause,meaning} from './layout.js';
 
@@ -107,3 +107,28 @@ assert(example(chain).text.includes('יש צירוף של אדם וסכום כך
 assert(example(['not',chain]).text.includes('אין צירוף של אדם וסכום כך ש'));
 assert(!nested.text.includes('צירוף של'));
 console.log('Universal restrictions and like quantifiers preserve their order.');
+
+const publicFact={name:'recess',roles:[]};
+const globalLex=lexicon({inputs:[...inputs,publicFact],relations:[]});
+const recess=['call','recess',[]];
+const noFields={roles:[],clauses:[{witnesses:[],body:recess}]};
+const zero=[];
+const flat=reading(noFields,globalLex,(node,env)=>zero.push([node,env]));
+assert(!flat.includes('לעניין'));
+assert.deepEqual(zero,[[recess,[]]]);
+assert(!reading(rule(['and',recess,some('p',a)]),globalLex,()=>0).includes('recess (' ));
+for(const [l,r] of [[role('t'),['value','Y']],[['value','Y'],role('t')]]){
+  const test=['not',['equal',l,r]];
+  const literal=example(test);
+  assert.deepEqual(meaning(literal.s).body,test);
+  assert(literal.text.includes('אין זהות'));
+}
+const branch=body=>({label:'ground',witnesses:[['p','אדם']],body});
+const separateGrounds={roles:one,clauses:[branch(a),branch(b)]};
+const sites=[];
+const several=alternatives(separateGrounds,globalLex,(node,env,o)=>sites.push([node,env,o.clause]));
+assert.equal(several.items.length,2);
+assert.deepEqual(sites,[a,b].map((node,i)=>[node,[...one,['p','אדם']],i]));
+const bad={...separateGrounds,clauses:[branch(a),branch(call('unknown','p'))]};
+assert.equal(alternatives(bad,globalLex,()=>assert.fail('partial registration')),null);
+console.log('Global facts, fixed identities and separately bound grounds passed.');

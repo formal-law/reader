@@ -95,3 +95,31 @@ assert.equal(strip(render(rule(meeting,['not',approval]),vocabulary(meeting,refu
 const hostile={...accepted,complements:['<img>', ['את',2]]};
 assert(render(rule(meeting,approval),vocabulary(meeting,hostile)).includes('&lt;img&gt;'));
 console.log('Positional conventions, explicit fallbacks, agreement and escaping passed.');
+
+// A named institution is a real argument, even when the heading omits it.
+// A literal embedded in the verb frame cannot acquire this provenance.
+const agency=[['item','Item'],['sender','Person'],['recipient','Authority']];
+const report={name:'notified',roles:agency};
+const notify={lemma:'הודיע',subject:'sender',tense:'past',
+  complements:[['ל','recipient'],['על','item']]};
+const style={sorts:{...names,Item:'נכס'},nouns:{...nouns,Item:'m'},
+  values:{Authority:{Police:{text:'משטרת ישראל',agreement:'f'},Court:{text:'בית המשפט',agreement:'m'}}},
+  frames:{'Item,Person,Authority':{words:{notified:{verb:notify}}}}};
+const lex=lexicon({inputs:[report],relations:[]},style);
+const addressed=to=>rule([['i','Item'],['s','Person']],['call',report.name,[
+  ['role','i'],['role','s'],['value',to]
+]]);
+const seen=[];
+const text=render(addressed('Police'),lex,seen);
+assert(strip(text).includes('האדם הודיע למשטרת ישראל על הנכס'));
+assert.deepEqual(seen[0].mentions,['על הנכס','האדם','למשטרת ישראל']);
+assert.deepEqual(seen[0].slots,[0,1,null]);
+assert.deepEqual(seen[0].scopes,['head','head','constant']);
+assert(!matchesClause(sentence(addressed('Police'),lex),addressed('Court').clauses[0]));
+assert(strip(render(addressed('Court'),lex)).includes('לבית המשפט'));
+const unknown=render(addressed('<Police>'),lex);
+assert(!unknown.includes('<Police>')&&unknown.includes('&lt;Police&gt;'));
+assert(!unknown.includes('הודיע'));
+const wrongSort=lexicon({inputs:[report],relations:[]},{...style,values:{Item:style.values.Authority}});
+assert(!render(addressed('Police'),wrongSort).includes('משטרת ישראל'));
+console.log('Named institutions, changed recipients and unrecognized fixed values passed.');

@@ -76,7 +76,7 @@ export function html(phrase, register, annotate) {
         if(typeof part==='string')return part;
         const text=emit(part,piece);
         return text?'<span data-argument="'+part.position+'">'+text+'</span>':'';
-      }).filter(Boolean).join(' '):piece.text;
+      }).filter(Boolean).join(piece.separator):piece.text;
       return '<a class="predicate" data-call="'+key+'" href="#call-'+key+'">'+content+'</a>'+(piece.after||'');
     }
     const inner=piece.slot!==undefined&&['some','every','count'].includes(piece.kind)?
