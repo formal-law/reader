@@ -45,3 +45,33 @@ export function printer(words, register) {
   }
   return expr;
 }
+
+// Factor only an identical ordered tuple. Keep the original nodes, including
+// negation and grouping, so that presentation can be audited occurrence by occurrence.
+export function sharedFrame(rule, lookup) {
+  if (rule.coverage || rule.clauses.length !== 1 || !rule.roles.length) return null;
+  const sorts = rule.roles.map(([,s]) => s);
+  if (new Set(sorts).size !== sorts.length) return null;
+  const roles = rule.roles.map(([x]) => x);
+  if (roles.includes("") || new Set(roles).size !== roles.length) return null;
+  const clause = rule.clauses[0];
+  if (clause.witnesses.length) return null;
+  function visit(node) {
+    const [op,a,b] = node;
+    if (op === 'and' || op === 'or') {
+      const left = visit(a), right = visit(b);
+      if (!left || !right) return null;
+      const parts = x => x.op === op ? x.parts : [x];
+      return {op,parts:[...parts(left),...parts(right)]};
+    }
+    const call = op === 'not' ? a : node;
+    if (call[0] !== 'call') return null;
+    const [,predicate,args] = call;
+    const fields = lookup(predicate)?.roles;
+    if (!fields || fields.length !== sorts.length || args.length !== sorts.length) return null;
+    if (!args.every(([kind,x],i) => kind === 'role' && x === rule.roles[i][0] &&
+        fields[i][1] === sorts[i])) return null;
+    return {op,call};
+  }
+  return visit(clause.body);
+}
