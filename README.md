@@ -98,3 +98,61 @@ single-valued for the other arguments. The grammar preserves the original
 existential structure. The annotation on the noun includes the assumption
 index so the host can offer a direct link. Absent this analysis or if only
 an upper bound is available, the indefinite reading remains.
+
+### Agreement and argument order
+
+A verb entry says which declared field supplies its grammatical subject.
+A complement pairs a preposition with another field. Literal complements
+such as a destination built into a predicate consume no fields. For example,
+a predicate with fields `sender`, `item`, `recipient` may use
+
+```js
+const verb = {
+  lemma:'מסר', tense:'past', subject:'sender',
+  complements:[['את','item'], ['ל','recipient']]
+};
+```
+
+Use this as `{verb}` under the predicate in its ordered sort frame. Named
+fields are resolved against each declaration even if two sorts coincide.
+Positions start at one. For positional references with repeated sorts,
+supply the exact `columns` list of declared field names, including empty
+names. For anonymous fields the vocabulary author is responsible for
+the convention. No algorithm can detect two anonymous fields of the same
+sort exchanging meanings while their declarations stay identical.
+
+Supply a `nouns` dictionary keyed by the original sort. The agreement classes
+`m`, `f`, `mp`, `fp` apply to common nouns. A noun requiring a different
+spelling after a prefix can supply e.g.
+`{agreement:'f', afterPrefix:'וועדה'}`. Agreement describes the language
+of the noun. It makes no assertion about the sex of the referent.
+`verbs.js` contains reviewed third-person past forms and singular present
+and future forms. Missing agreement, a missing verb form, unsafe direction
+or incomplete argument use restores the explicit arguments.
+
+An inflected call retains its actual mentions in reading order. The
+decoder reconstructs the argument order from those mentions. A shared
+subject in a relative clause has an empty mention and the original
+binding. The host receives `origin.mentions` in argument order and
+`origin.syntax` with the subject index, agreement and tense. Both
+`subject` in this callback and `data-argument` in HTML start at zero.
+Run `node register/check-verbs.mjs` to check the tables and reversals.
+
+### Optional verb suggestions
+
+A vocabulary author can compare the tables against the generator in
+[rootem](https://github.com/elazarg/rootem) with its `root_verb_tables`
+submodule present. Use a trusted checkout. The following commands import
+its Python code locally. Neither the published page nor the tests need it.
+
+```sh
+python3 -IB tools/review_verbs.py ../rootem
+python3 -IB tools/review_verbs.py ../rootem --suggest ידע הפעיל
+```
+
+The first command shows disagreements and ambiguous candidates. The
+second lists candidates for one root and binyan. Both leave the vocabulary
+unchanged. Tested with rootem `e6955e5` and tables `798ddfe`. A unique
+suggestion can still be wrong. For instance, on these versions the feminine
+singular past of הודיע comes back as הודיע where the reader uses הודיעה.
+The tool has no role in selecting the meaning, subject or tense of a call.

@@ -1,4 +1,5 @@
 import {escape as esc, name, clausePlan, relativeSubject} from './structure.js';
+import {inflect} from './inflection.js';
 import {form, html, matchesClause, cue} from './layout.js';
 
 // Grammatical person nouns. A homonym over a case or office need not
@@ -25,9 +26,15 @@ export function lexicon(doc,dict={},analyzeKeys) {
     labels.set(key,spaced(key));
   const term=k=>labels.get(k)||spaced(k);
   const sort=s=>Object.hasOwn(dict.sorts??{},s)?dict.sorts[s]:spaced(s);
+  const noun=(s,text,labelled)=>{
+    if(!Object.hasOwn(dict.nouns??{},s))return null;
+    const n=dict.nouns[s];
+    return {text,labelled,agreement:typeof n==='string'?n:n.agreement,
+      afterPrefix:labelled?undefined:n.afterPrefix};
+  };
   const calendar=s=>dict.calendar?.includes(s)===true;
   const unique=(id,slot)=>keys?.forRelation(id).find(f=>f.value===slot&&f.total);
-  return {term,sort,frame,calendar,unique,lookup:k=>lookup.get(k)};
+  return {term,sort,noun,frame,calendar,unique,lookup:k=>lookup.get(k)};
 }
 
 // Only negate a finite verb directly when its scope is unambiguous.
@@ -116,15 +123,37 @@ export function sentence(r,lex,conditionOnly=false) {
   function role(slot,text='') {
     return form('role',[text],{value:env[slot][0],slot});
   }
-  function mark(x,text) {
+  function mark(x,text,realization) {
     const origin={negative:x.op==='not',slots:x.slots};
     if(bound){
       origin.references=x.slots.map(i=>refs[i]);
       origin.witnesses=x.slots.map(i=>i>=r.roles.length);
     }
+    if(realization){
+      origin.syntax=realization.syntax;
+      origin.mentions=Array(x.slots.length);
+      const parts=realization.parts.map(part=>{
+        if(typeof part==='string')return esc(part);
+        const {position,text}=part;
+        origin.mentions[position]=text;
+        return {...role(x.slots[position],esc(text)),position};
+      });
+      return form('call',parts,{value:x.call[1],call:x.call,context:env,origin,realized:true});
+    }
     return form('call',x.slots.map(i=>role(i)),{
       value:x.call[1],call:x.call,context:env,origin,text:esc(text)
     });
+  }
+  function verb(x,relative=false){
+    const entry=x.call&&word(x)?.verb;
+    if(!entry)return null;
+    const nouns=x.slots.map(i=>lex.noun(env[i][1],refs[i],refs[i]!==types[i]));
+    const words=inflect(entry,lex.lookup(x.call[1]).roles,nouns,x.op==='not',{relative});
+    return words&&mark(x,null,words);
+  }
+  function finite(x){
+    const atom=verb(x);
+    return atom&&x.op==='not'?form('not',[atom]):atom;
   }
   function premise(x,text,before='',after='') {
     const atom=mark(x,text);
@@ -167,6 +196,12 @@ export function sentence(r,lex,conditionOnly=false) {
       }
       const lead=person?(x.op==='or'?'מתקיים בו לפחות אחד מאלה':'מתקיימים בו כל אלה'):intro(x.op);
       return group(x.op,lead,x.parts.map(y=>point(y)));
+    }
+    const inflected=finite(x);
+    if(inflected)return inflected;
+    if(x.call&&word(x)?.verb){
+      // Do not silently share a tuple when a reviewed direction no longer fits.
+      return premise(x,'״'+lex.term(x.call[1])+'״ ('+x.slots.map(i=>refs[i]).join(', ')+')','',cue(' אינו מתקיים'));
     }
     if(!shared){
       const args=x.slots.map(i=>refs[i]);
@@ -211,6 +246,10 @@ export function sentence(r,lex,conditionOnly=false) {
         const unique=noun.definite&&lex.unique(subject.call[1],head);
         const lead=mark(subject,fill(subject,unique?noun.definite:noun.text,head));
         if(unique)lead.origin.assumption=unique.bound.assumption;
+        const inflected=verb(modifier,true);
+        if(inflected&&inflected.origin.syntax.subject===dependent){
+          return wrap('אם ',form('relative',unique?[lead,' ',inflected]:[cue('יש'),' ',lead,' ש',inflected]));
+        }
         const relativeVerb=modifier.call&&word(modifier)?.relative;
         if(relativeVerb&&relativeVerb.slot===dependent+1){
           // A definite subject needs an independent verb, not a restrictive relative.
@@ -237,6 +276,10 @@ export function sentence(r,lex,conditionOnly=false) {
   }
   if(conditionOnly)return wrap(point(tree));
 
+  if(shared){
+    const action=finite(tree);
+    if(action)return wrap('אם ',action);
+  }
   if(shared&&forms){
     const parts=tree.op==='and'?tree.parts:[tree];
     const first=parts[0], noun=first.op==='call'&&word(first)?.noun;

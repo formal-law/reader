@@ -1,0 +1,46 @@
+import {argumentOrder} from './plan.js';
+import {conjugate} from './verbs.js';
+
+// A noun supplies a grammatical agreement class. The article is absorbed
+// by the inseparable prepositions in these reviewed common-noun phrases.
+// A variable label such as "אדם א׳" already identifies its referent.
+const same={m:'אותו', f:'אותה', mp:'אותם', fp:'אותן'};
+const prefixes=['ב','כ','ל'];
+const govern=new Set(['','את','על','אל','עם','מאת','של','בידי','מ',...prefixes]);
+function mention(noun,prep,again) {
+  const {agreement,labelled,text}=noun;
+  if(!govern.has(prep))return null;
+  const prefix=prefixes.includes(prep);
+  if(again&&!labelled&&!prefix&&prep!=='מ'&&prep!=='את')
+    return (prep?prep+' ':'')+same[agreement]+' '+text;
+  const base=noun.afterPrefix??text;
+  if(prefix)return prep+base;
+  const full=labelled?text:'ה'+base;
+  return prep?prep+(prep==='מ'?'':' ')+full:full;
+}
+
+// Resolve the argument contract before selecting a verb. A fixed piece
+// belongs to the predicate. It can never fill an argument position.
+export function inflect(entry,fields,nouns,negative,{relative=false}={}) {
+  const {lemma,tense,subject,complements=[],columns}=entry;
+  const objects=complements.filter(x=>typeof x!=='string');
+  const order=argumentOrder(fields,[subject,...objects.map(x=>x[1])],columns);
+  if(!order||nouns.some(n=>!n||!Object.hasOwn(same,n.agreement)))return null;
+  const [head]=order;
+  const agreement=nouns[head].agreement;
+  const word=conjugate(lemma,tense,agreement,negative);
+  if(!word)return null;
+  const parts=[{position:head,text:relative?'':mention(nouns[head],'',false)},word];
+  let i=1;
+  for(const spec of complements){
+    if(typeof spec==='string'){
+      parts.push(spec);
+      continue;
+    }
+    const position=order[i++];
+    const text=mention(nouns[position],spec[0],relative);
+    if(!text)return null;
+    parts.push({position,text});
+  }
+  return {parts,syntax:{lemma,word,tense,agreement,subject:head,relative}};
+}

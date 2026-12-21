@@ -1,0 +1,97 @@
+import assert from 'node:assert/strict';
+import {argumentOrder} from './plan.js';
+import {lexicon, reading, sentence} from './hebrew.js';
+import {matchesClause} from './layout.js';
+import {paradigms, conjugate} from './verbs.js';
+
+const keys=new Set(),features=[['past','m'],['past','f'],['past','mp'],
+  ['present','m'],['present','f'],['future','m'],['future','f']];
+for(const {root,stem,forms} of paradigms){
+  assert(root&&stem&&!keys.has(forms[0]));
+  keys.add(forms[0]);
+  assert.equal(forms.length,features.length);
+  features.forEach(([t,a],i)=>{
+    assert.match(forms[i],/^[א-ת]+$/u);
+    assert.equal(conjugate(forms[0],t,a),forms[i]);
+  });
+  assert.equal(conjugate(forms[0],'past','fp'),forms[2]);
+  assert.equal(conjugate(forms[0],'future','mp'),null);
+}
+assert.equal(conjugate('הודיע','past','f'),'הודיעה');
+assert.equal(conjugate('הודיע','present','f',true),'אינה מודיעה');
+assert.equal(conjugate('חתם','future','f',true),'לא תחתום');
+assert.equal(conjugate('שילם','past','m',true),'לא שילם');
+assert.equal(conjugate('unknown','past','m'),null);
+console.log(keys.size*features.length,'reviewed verb forms, polarity and absent forms passed.');
+
+// A reusable sense is indexed by the ordered sorts. Bind repeated
+// sorts by field names, even when the fields are reordered.
+const fields=[['sender','Person'],['item','File'],['recipient','Person']];
+const rule=(roles,body,witnesses=[])=>({roles,clauses:[{body,witnesses}]});
+const call=(...args)=>['call','sent',args.map(a=>['role',a])];
+const sender='sender', recipient='recipient', item='item';
+const sense={lemma:'מסר',tense:'past',subject:sender,complements:[['את',item],['ל',recipient]]};
+const names={Person:'אדם',File:'מסמך',Authority:'רשות',Council:'ועדה'};
+const nouns={Person:'m',File:'m',Authority:'f',Council:{agreement:'f',afterPrefix:'וועדה'}};
+function vocabulary(roles,verb=sense,lexemes=nouns) {
+  const entry={name:'sent',roles};
+  const signature=roles.map(([,s])=>s).join(',');
+  return lexicon({inputs:[entry],relations:[]},{
+    sorts:names,nouns:lexemes,frames:{[signature]:{words:{sent:{verb}}}}
+  });
+}
+const strip=s=>s.replace(/<[^>]*>/g,'');
+const render=(r,lex=vocabulary(fields),seen=[])=>reading(r,lex,(node,env,o)=>seen.push(o));
+const heading=[['א','Person'],['ד','File'],['ב','Person']];
+const sent=call('א','ד','ב');
+const sentRule=rule(heading,sent);
+const reversed=[fields[2],fields[1],fields[0]];
+for(const [declaration,args,order] of [
+  [fields,sent,[0,1,2]],[reversed,call('ב','ד','א'),[2,1,0]]
+]){
+  const seen=[];
+  const text=render(rule(heading,args),vocabulary(declaration),seen);
+  assert(strip(text).includes('אדם א׳ מסר את המסמך לאדם ב׳'));
+  assert.deepEqual(Array.from(text.matchAll(/data-argument="(\d+)"/g),m=>Number(m[1])),order);
+  assert.equal(seen[0].syntax.subject,order[0]);
+  assert.deepEqual(order.map(i=>seen[0].mentions[i]),['אדם א׳','את המסמך','לאדם ב׳']);
+}
+assert(strip(render(sentRule,vocabulary(reversed))).includes('אדם ב׳ מסר את המסמך לאדם א׳'));
+assert(strip(render(rule(heading,call('א','ד','א')))).includes('אדם א׳ מסר את המסמך לאדם א׳'));
+const parsed=sentence(sentRule,vocabulary(fields));
+assert(matchesClause(parsed,sentRule.clauses[0]));
+const atom=parsed.parts.find(t=>t.kind==='call');
+const mentions=atom.parts.filter(p=>p.kind==='role');
+mentions[0].position=2;
+assert(!matchesClause(parsed,sentRule.clauses[0]));
+mentions[2].position=0;
+assert(!matchesClause(parsed,sentRule.clauses[0]));
+console.log('Named participants, reversed order, reflexive call and changed argument traces passed.');
+
+const anon=fields.map(([,s])=>['',s]);
+const byIndex={...sense,subject:1,complements:[['את',2],['ל',3]]};
+const positional={...byIndex,columns:['','','']};
+assert.deepEqual(argumentOrder(anon,[1,2,3],positional.columns),[0,1,2]);
+assert(strip(render(sentRule,vocabulary(anon,positional))).includes('אדם א׳ מסר את המסמך לאדם ב׳'));
+for(const invalid of [
+  vocabulary(anon,sense),vocabulary(anon,byIndex),vocabulary(reversed,positional),
+  vocabulary(fields,{...sense,subject:'other'}),
+  vocabulary(fields,{...sense,complements:[['ל',recipient]]}),
+  vocabulary(fields,{...sense,complements:[['ל',recipient],['ל',recipient]]}),
+  vocabulary(fields,{...sense,complements:[['x',item],['ל',recipient]]}),
+  vocabulary(fields,sense,{Person:'m'}),vocabulary(fields,{...sense,tense:'unknown'})
+]){
+  const text=strip(render(sentRule,invalid));
+  assert(!text.includes('מסר'));
+  assert(text.includes('״sent״ (אדם א׳, מסמך, אדם ב׳)'));
+}
+const meeting=[['c','Council'],['d','File']];
+const accepted={lemma:'אישר',subject:1,tense:'past',complements:[['את',2]]};
+const approval=call('c','d');
+assert.equal(strip(render(rule(meeting,approval),vocabulary(meeting,accepted))),'אם הוועדה אישרה את המסמך');
+assert.equal(strip(render(rule(meeting,['not',approval]),vocabulary(meeting,accepted))),'אם הוועדה לא אישרה את המסמך');
+const refused={...accepted,tense:'present',lemma:'החזיק',complements:[['ב',2]]};
+assert.equal(strip(render(rule(meeting,['not',approval]),vocabulary(meeting,refused))),'אם הוועדה אינה מחזיקה במסמך');
+const hostile={...accepted,complements:['<img>', ['את',2]]};
+assert(render(rule(meeting,approval),vocabulary(meeting,hostile)).includes('&lt;img&gt;'));
+console.log('Positional conventions, explicit fallbacks, agreement and escaping passed.');

@@ -15,7 +15,14 @@ export function cue(text) {
 // of the printed language. Expand that choice (including its scope) to
 // check the structure of the sentence or explain it to a reader.
 export function meaning(phrase) {
-  const children = phrase.parts.filter(x=>x.kind).map(meaning);
+  let nodes=phrase.parts.filter(x=>x.kind);
+  if(phrase.kind==='call'&&phrase.realized){
+    // Inflected calls store their actual mentions in reading order. Recover
+    // the argument list from them, including the subject of a relative.
+    nodes=nodes.toSorted((a,b)=>a.position-b.position);
+    if(nodes.some((x,i)=>x.position!==i))return null;
+  }
+  const children = nodes.map(meaning);
   const {kind, value}=phrase;
   switch(kind) {
     case 'role': return ['role',value];
@@ -64,7 +71,12 @@ export function html(phrase, register, annotate) {
     }
     if(piece.kind==='call'){
       const key=register(piece.call,piece.context,piece.origin);
-      return '<a class="predicate" data-call="'+key+'" href="#call-'+key+'">'+piece.text+'</a>'+(piece.after||'');
+      const content=piece.realized?piece.parts.map(part=>{
+        if(typeof part==='string')return part;
+        const text=emit(part,piece);
+        return text?'<span data-argument="'+part.position+'">'+text+'</span>':'';
+      }).filter(Boolean).join(' '):piece.text;
+      return '<a class="predicate" data-call="'+key+'" href="#call-'+key+'">'+content+'</a>'+(piece.after||'');
     }
     return piece.parts.map(part=>emit(part,piece)).join('');
   }

@@ -82,3 +82,25 @@ export function relativeSubject(plan){
   if(!modifier.call||modifier.op!=='call'||modifier.slots.filter(i=>i===slot).length!==1)return null;
   return {subject,head,modifier,sort,dependent:modifier.slots.indexOf(slot)};
 }
+
+// A linguistic frame may refer to the declared fields by name. Unnamed
+// fields with the same sort need an explicit positional convention from
+// the vocabulary. A change to that declaration invalidates the convention.
+// Return positions in the predicate, never slots in its caller.
+export function argumentOrder(fields, references, convention) {
+  const names=fields.map(([field])=>field);
+  const duplicateSorts=new Set(fields.map(([,sort])=>sort)).size!==fields.length;
+  if(convention&&(convention.length!==names.length||convention.some((k,i)=>k!==names[i])))return null;
+  const positions=[];
+  for(const ref of references){
+    if(typeof ref==='string'){
+      if(!ref||names.indexOf(ref)!==names.lastIndexOf(ref))return null;
+      positions.push(names.indexOf(ref));
+    }else{
+      if(!Number.isInteger(ref)||duplicateSorts&&!convention)return null;
+      positions.push(ref-1);
+    }
+  }
+  if(positions.length!==fields.length||positions.toSorted((a,b)=>a-b).some((p,i)=>p!==i))return null;
+  return positions;
+}
