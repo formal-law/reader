@@ -320,6 +320,28 @@ this mark. The list does not add a person to the model or assert that the
 same person must fill any other role. See `node register/check-descriptions.mjs`
 for an independent vocabulary and changes that prohibit sharing.
 
+### Whole statements in a context
+
+`statements(sort, entries, contexts)` creates a vocabulary layer for
+single-argument assertions. An entry gives a positive expression and an
+optional direct negative. A context is a caller name mapped to replacement
+entries. The caller's wording replaces the entire pair, so an unavailable
+negative is expressed by negating that caller's positive statement. This
+can change neither the predicate nor its arguments.
+
+The Hebrew adapter may omit the argument only for a call about the sole
+heading variable, with no second visible variable of that sort. It can
+coordinate short statements of one logical kind. Lists keep internal
+alternatives separate from the connective between calls. The adapter
+leaves the identities of any people named within the statement to the
+formalization. A word inside the phrase cannot supply an extra field.
+
+`lex.statement(id)` returns the base reading. Supply a calling predicate
+as a second argument for a contextual reading. `lex.contexts(id)` lists
+those variants. When a statement uses one, `origin.wording.caller` and
+`origin.wording.base` allow a host to show the ordinary interpretation
+too. Run `node register/check-statements.mjs` to exercise this boundary.
+
 ### Shared Hebrew terms
 
 A host can use `composeVocabulary(['shared',hebrewTerms],['book',local])`

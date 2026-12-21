@@ -42,6 +42,22 @@ export function vocabulary(doc,dict,{spell,types}){
   }
   for(const [key,label] of labels)if(seen.get(label)>1&&!words.get(key)?.label)labels.set(key,spell(key));
   const term=k=>labels.get(k)||spell(k);
+  // A complete statement about one implicit context, such as a case.
+  // Another caller may have a conventional term for the same predicate.
+  // Such a choice must retain the base wording and the caller's identity.
+  function statement(id,caller){
+    const entry=words.get(id);
+    const row=entry?.statement;
+    if(!row||lookup.get(id)?.roles.length!==1)return null;
+    const alternate=caller===undefined?undefined:own(row.under,caller);
+    const [positive,negative]=alternate??row.base;
+    return {positive,negative,source:entry.source,
+      ...(alternate?{caller,base:row.base}:{})};
+  }
+  function contexts(id){
+    if(!statement(id))return [];
+    return Object.keys(words.get(id).statement.under).map(caller=>statement(id,caller));
+  }
   function wording(id,construction){
     const entry=words.get(id);
     if(construction)return {kind:construction,source:entry?.source??'grammar'};
@@ -49,7 +65,27 @@ export function vocabulary(doc,dict,{spell,types}){
     if(term(id)!==spell(id))return {kind:'abbreviation',source:dict.namespaceSource??'vocabulary'};
     return {kind:'identifier',source:'structure'};
   }
-  return {term,frame,word:k=>words.get(k),wording,lookup:k=>lookup.get(k)};
+  return {term,frame,statement,contexts,word:k=>words.get(k),wording,lookup:k=>lookup.get(k)};
+}
+
+// The first form is an assertion. An optional second form states its
+// direct negation. A contextual reading replaces the entire pair.
+export function statements(sort,entries,contexts={}){
+  function forms(pair){
+    if(!Array.isArray(pair)||![1,2].includes(pair.length)||
+      pair.some(w=>typeof w!=='string'||!w.trim())||pair[0]===pair[1])
+      throw Error('Expected a positive statement and an optional direct negative');
+    return pair;
+  }
+  const words=Object.create(null);
+  for(const [id,base] of Object.entries(entries))
+    words[id]={statement:{base:forms(base),under:Object.create(null)}};
+  for(const [caller,variants] of Object.entries(contexts)){
+    for(const [id,pair] of Object.entries(variants)){
+      if(Object.hasOwn(words,id))words[id].statement.under[caller]=forms(pair);
+    }
+  }
+  return {frames:{[sort]:{words}}};
 }
 
 // Vocabulary sources are layered by the host. A new sense replaces the

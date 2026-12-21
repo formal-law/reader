@@ -274,7 +274,42 @@ function realize(r,lex,plan,conditionOnly,labelledTypes=new Set(),table=null){
     const args=names(x).map(ref=>bound&&ref==='אדם'?'אדם זה':ref);
     return template(pattern,args);
   }
+  // A sentence about the heading context cannot stand for a witness,
+  // a constant or one of two visible contexts of the same sort.
+  function statement(x){
+    if(!x.call||r.roles.length!==1||x.slots.length!==1||x.slots[0]!==0)return null;
+    if(x.scope.env.slice(1).some(([,s])=>s===r.roles[0][1]))return null;
+    return lex.statement(x.call[1],r.name);
+  }
+  function assertion(x,positiveOnly=false){
+    const row=statement(x);
+    if(!row)return null;
+    const deny=x.op==='not'&&!positiveOnly;
+    const direct=deny&&row.negative;
+    const text=direct||row.positive;
+    const atom=mark(x,text,'statement');
+    if(row.base)Object.assign(atom.origin.wording,{caller:row.caller,base:row.base[direct?1:0]??row.base[0]});
+    if(!deny)return atom;
+    return direct?form('not',[atom]):form('not',['התנאי ״',atom,'״ ',cue('אינו מתקיים')]);
+  }
+  // Keep changes of scope visible. Only coordinate short independent
+  // statements at the root. Internal alternatives stay inside an item.
+  function inline(x){
+    if(x!==tree||!shared||x.parts.length>3||x.parts.every(t=>t.op==='not'))return null;
+    let width=0;
+    for(const part of x.parts){
+      const phrase=statement(part)?.[part.op==='not'?'negative':'positive'];
+      if(!phrase||/[,:()]/u.test(phrase)||/(^| )(או|וגם|וכן|אם|אלא|למעט|ובלבד)( |$)/u.test(phrase))return null;
+      width+=phrase.length;
+    }
+    if(width>110)return null;
+    const words=x.parts.map(t=>assertion(t));
+    const connective=x.op==='or'?' או ':' וכן ';
+    return form(x.op,sequence(words,cue(connective),x.op==='or'?cue(connective):', '));
+  }
   function condition(x){
+    const statement=assertion(x,true);
+    if(statement)return statement;
     const text=lex.term(x.call[1]);
     return mark(x,/(^| )(או|וגם)($| )/.test(text)?'״'+text+'״':text);
   }
@@ -404,7 +439,7 @@ function realize(r,lex,plan,conditionOnly,labelledTypes=new Set(),table=null){
     }
     if(x.op==='compare')return comparison(x,refs,lex,aggregate);
     if(x.parts){
-      const short=choice(x)??coordinated(x);
+      const short=choice(x)??coordinated(x)??inline(x);
       if(short)return short;
       const bare=y=>y.op==='not'&&y.call&&!word(y)?.verb&&!word(y)?.personNoun&&
         !word(y)?.negative&&!word(y)?.adjective&&!word(y)?.classNoun;
@@ -424,7 +459,7 @@ function realize(r,lex,plan,conditionOnly,labelledTypes=new Set(),table=null){
       }
       return groupList(x.op,intro(x.op),x.parts.map(y=>point(y)));
     }
-    const inflected=finite(x);
+    const inflected=assertion(x)??finite(x);
     if(inflected)return inflected;
     if(x.call&&word(x)?.verb){
       // Do not silently share a tuple when a reviewed direction no longer fits.
@@ -506,7 +541,8 @@ function realize(r,lex,plan,conditionOnly,labelledTypes=new Set(),table=null){
     const witnesses=refs.slice(r.roles.length,env.length);
     const binder=witnesses.length?'יש '+join(witnesses.map(name),'ו')+
       (tree.parts&&witnesses.length===1&&witnesses[0]==='אדם'?' שלגביו ':' כך ש'):'';
-    return wrap((scope&&!conditionOnly?'לעניין '+scope+', ':'')+start+binder,point(tree));
+    const contextOnly=r.roles.length===1&&types[0]==='מקרה'&&!separate.has(0)&&lex.statement(r.name);
+    return wrap((scope&&!conditionOnly&&!contextOnly?'לעניין '+scope+', ':'')+start+binder,point(tree));
   }
   if(conditionOnly)return wrap(point(tree));
 
