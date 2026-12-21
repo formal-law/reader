@@ -6,56 +6,79 @@ export function clausePlan(rule,lookup) {
   const bindings=env.map(([variable,sort],slot)=>({
     variable,sort,slot,scope:slot<rule.roles.length?'head':'witness',uses:[]
   }));
-  const byName=new Map(bindings.map(x=>[x.variable,x]));
-  if(byName.size!==bindings.length||byName.has(''))return null;
+  // Contexts contain only the visible fields, in lexical nesting order.
+  // Slots identify declarations in the entire clause, including siblings.
+  const context={env,slots:bindings.map(b=>b.slot),names:new Map(bindings.map(b=>[b.variable,b]))};
+  if(context.names.size!==bindings.length||context.names.has(''))return null;
+  function extend(scope,kind,variable,sort){
+    if(!variable||!sort||scope.names.has(variable))return null;
+    const slot=bindings.length;
+    const binding={variable,sort,slot,scope:kind,outer:scope.slots,uses:[]};
+    bindings.push(binding);
+    const inner={env:scope.env.concat([[variable,sort]]),slots:scope.slots.concat(slot),
+      names:new Map(scope.names).set(variable,binding)};
+    return {binding,inner};
+  }
   const distinct=new Set(bindings.map(b=>b.sort)).size===env.length;
   let ordered=distinct&&!clause.witnesses.length, complete=true;
-  function role(node){
-    const b=node[0]==='role'&&byName.get(node[1]);
+  function role(node,scope){
+    const b=node[0]==='role'&&scope.names.get(node[1]);
     if(!b)return null;
     b.uses.push(node);
     return {op:'role',slot:b.slot,source:node,sort:b.sort};
   }
-  function quantity(node){
+  function quantity(node,scope){
     const [op,a,b]=node;
-    if(op==='role')return role(node);
+    if(op==='role')return role(node,scope);
     if(op==='value'&&/^-?[0-9]+$/.test(a))return {op,value:a,source:node};
     if(!['add','sub','mul'].includes(op))return null;
-    const left=quantity(a),right=quantity(b);
+    const left=quantity(a,scope),right=quantity(b,scope);
     return left&&right?{op,left,right,source:node}:null;
   }
-  function visit(source) {
+  function visit(source,scope) {
     const [op,a,b,c]=source;
+    if(op==='some'||op==='every'){
+      ordered=false;
+      const local=extend(scope,op,a,b);
+      if(!local)return null;
+      const body=visit(c,local.inner);
+      return body&&local.binding.uses.length?{op,binding:local.binding,body,source}:null;
+    }
+    if(op==='not'&&!['call','equal'].includes(a[0])){
+      ordered=false;
+      const body=visit(a,scope);
+      return body?{op,body,source}:null;
+    }
     if(op==='and'||op==='or'){
-      const left=visit(a),right=visit(b);
+      const left=visit(a,scope),right=visit(b,scope);
       if(!left||!right)return null;
       const parts=x=>x.op===op?x.parts:[x];
       return {op,parts:[...parts(left),...parts(right)],source};
     }
     if(op==='compare'){
       if(!['<','≤','=','≥','>'].includes(a))return null;
-      const left=quantity(b),right=quantity(c);
+      const left=quantity(b,scope),right=quantity(c,scope);
       ordered=false;
       return left&&right?{op,test:a,left,right,source}:null;
     }
     const call=op==='not'?a:source;
     if(call[0]==='equal'){
       ordered=false;
-      const left=role(call[1]),right=role(call[2]);
+      const left=role(call[1],scope),right=role(call[2],scope);
       return left&&right&&left.sort===right.sort?
         {op,slots:[left.slot,right.slot],source}:null;
     }
     if(call[0]!=='call')return null;
     const [,predicate,args]=call, fields=lookup(predicate)?.roles;
     if(!args.length||fields?.length!==args.length)return null;
-    const refs=args.map(role);
+    const refs=args.map(node=>role(node,scope));
     if(refs.some((x,i)=>!x||x.sort!==fields[i][1]))return null;
     const slots=refs.map(x=>x.slot);
     if(slots.some((slot,i)=>i&&slots[i-1]>=slot))ordered=false;
     if(slots.length!==env.length)complete=false;
-    return {op,call,slots,source};
+    return {op,call,slots,source,scope};
   }
-  const tree=visit(clause.body);
+  const tree=visit(clause.body,context);
   if(!tree||bindings.some(b=>b.scope==='witness'&&!b.uses.length))return null;
   const frame=ordered?(complete?'shared':'subset'):'explicit';
   return {tree,env,bindings,frame,clause};
@@ -103,4 +126,14 @@ export function argumentOrder(fields, references, convention) {
   }
   if(positions.length!==fields.length||positions.toSorted((a,b)=>a-b).some((p,i)=>p!==i))return null;
   return positions;
+}
+
+// Recognize a bound on one value of a relation. There can be many such
+// values, or none. Dropping the existential would change the question.
+export function boundedValue(body,slot){
+  if(body.op!=='and'||body.parts.length!==2)return null;
+  const [subject,test]=body.parts;
+  if(subject.op!=='call'||subject.slots.at(-1)!==slot||subject.slots.slice(0,-1).includes(slot)||
+     test.op!=='compare'||test.left.op!=='role'||test.left.slot!==slot||test.right.op!=='value')return null;
+  return {subject,test};
 }

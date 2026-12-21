@@ -50,7 +50,7 @@ distinction applies to the syntactic export and the executable book.
 
 `register/hebrew.js` takes the parsed declarations and optional lexical data. It needs no source quotation, case facts or book ID. The host selects any vocabulary. Bind terms by relation identity and ordered sorts. The grammatical subject, inflected words and namespace conventions are presentation data. The tree determines polarity, grouping and whether a noun can introduce the other conjuncts.
 
-`sharedFrame` factors out a repeated tuple only for one unguarded clause whose leaves use exactly the heading roles in the same order and with the same sorts. Constant arguments in calls, unknown calls and negated groups keep the explicit rendering. For different ordered subsets of the heading the reader names the participants again. Each typed phrase pattern must use every slot exactly once. For example, a two-place predicate may present the second participant before the first. The inspector still receives the original call. A negated group is never treated as a list of independent negative calls. The exclusion form needs a positive description of a person and individually negated class nouns on that same participant.
+`sharedFrame` factors out a repeated tuple only for one unguarded clause whose leaves use exactly the heading roles in the same order and with the same sorts. Constant arguments in calls and unknown calls keep the explicit rendering. For different ordered subsets of the heading the reader names the participants again. Each typed phrase pattern must use every slot exactly once. For example, a two-place predicate may present the second participant before the first. The inspector still receives the original call. A negated group is never treated as a list of independent negative calls. The exclusion form needs a positive description of a person and individually negated class nouns on that same participant.
 
 When a type repeats or a clause binds a witness, the explicit frame
 keeps every argument. Each mention points to a slot in the heading followed
@@ -156,3 +156,27 @@ unchanged. Tested with rootem `e6955e5` and tables `798ddfe`. A unique
 suggestion can still be wrong. For instance, on these versions the feminine
 singular past of הודיע comes back as הודיע where the reader uses הודיעה.
 The tool has no role in selecting the meaning, subject or tense of a call.
+
+### Bindings inside conditions
+
+`some` and `every` introduce a fresh slot in the plan, visible only in
+their body. The context passed to the call inspector contains precisely
+the enclosing bindings, including clause witnesses. The argument positions
+in `origin.slots` index that context. Use `origin.identities` when linking
+two mentions within the same clause. A clause-wide identifier distinguishes
+even two sibling binders with the same spelling and sort. The decoder
+checks these identities separately from its comparison of formulas.
+Shadowing and unused bound variables select the explicit printer.
+
+The Hebrew adapter may put consecutive existential variables in one
+list. A negation governs the entire group. A positive call paired with
+a bound on the value in its last position can introduce a value directly.
+A value over a threshold can coexist with another value below it. The
+existential remains in the expression and can be inspected. For a universal
+with the two alternatives `not P(x) or Q(x)`, the adapter can print
+“for every x, if P(x) then Q(x)”. This says nothing about the existence
+of any x satisfying P. The inspector can use `origin.antecedent` and the
+operator callback's `piece.outer` for enclosing quantifiers.
+
+Run `node register/check-scope.mjs` to check mixed quantifiers, binder
+capture, grouped negation, thresholds and universal conditions.

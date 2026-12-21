@@ -1,4 +1,5 @@
 import {escape as esc, name, clausePlan, relativeSubject} from './structure.js';
+import {boundedValue} from './plan.js';
 import {inflect} from './inflection.js';
 import {form, html, matchesClause, cue} from './layout.js';
 
@@ -103,15 +104,17 @@ export function alternatives(r,lex,register,annotate) {
 export function sentence(r,lex,conditionOnly=false) {
   const plan=clausePlan(r,lex.lookup);
   if(!plan||conditionOnly&&plan.frame==='explicit')return null;
-  const {tree,env,clause}=plan;
+  const {tree,env,clause,bindings}=plan;
   const shared=plan.frame==='shared', bound=plan.frame==='explicit';
-  const types=env.map(([,s])=>lex.sort(s));
-  const refs=env.map(([v],i)=>{
+  const types=bindings.map(b=>lex.sort(b.sort));
+  const refs=bindings.map(({variable:v},i)=>{
     const type=types[i];
     if(types.indexOf(type)===types.lastIndexOf(type))return type;
     return type+' '+v.replaceAll('_',' ')+(/^[א-ת]$/.test(v)?'׳':'');
   });
-  if(new Set(refs).size!==refs.length)return null;
+  // Two disjoint scopes can bind the same spelling independently.
+  if(new Set(refs.slice(0,env.length)).size!==env.length||
+     bindings.some(b=>b.outer?.some(i=>refs[i]===refs[b.slot])))return null;
   const forms=lex.frame(r);
   function word(x){
     const id=x.call[1], entry=lex.lookup(id);
@@ -121,13 +124,17 @@ export function sentence(r,lex,conditionOnly=false) {
   }
   const phrase=x=>x.call&&word(x)?.[x.op==='not'?'negative':'positive'];
   function role(slot,text='') {
-    return form('role',[text],{value:env[slot][0],slot});
+    return form('role',[text],{value:bindings[slot].variable,slot});
   }
   function mark(x,text,realization) {
-    const origin={negative:x.op==='not',slots:x.slots};
+    const context=x.scope.env;
+    const origin={negative:x.op==='not',slots:x.slots.map(i=>x.scope.slots.indexOf(i))};
+    if(x.antecedent)origin.antecedent=true;
     if(bound){
       origin.references=x.slots.map(i=>refs[i]);
       origin.witnesses=x.slots.map(i=>i>=r.roles.length);
+      origin.scopes=x.slots.map(i=>bindings[i].scope);
+      origin.identities=x.slots;
     }
     if(realization){
       origin.syntax=realization.syntax;
@@ -138,16 +145,16 @@ export function sentence(r,lex,conditionOnly=false) {
         origin.mentions[position]=text;
         return {...role(x.slots[position],esc(text)),position};
       });
-      return form('call',parts,{value:x.call[1],call:x.call,context:env,origin,realized:true});
+      return form('call',parts,{value:x.call[1],call:x.call,context,origin,realized:true});
     }
     return form('call',x.slots.map(i=>role(i)),{
-      value:x.call[1],call:x.call,context:env,origin,text:esc(text)
+      value:x.call[1],call:x.call,context,origin,text:esc(text)
     });
   }
   function verb(x,relative=false){
     const entry=x.call&&word(x)?.verb;
     if(!entry)return null;
-    const nouns=x.slots.map(i=>lex.noun(env[i][1],refs[i],refs[i]!==types[i]));
+    const nouns=x.slots.map(i=>lex.noun(bindings[i].sort,refs[i],refs[i]!==types[i]));
     const words=inflect(entry,lex.lookup(x.call[1]).roles,nouns,x.op==='not',{relative});
     return words&&mark(x,null,words);
   }
@@ -175,7 +182,49 @@ export function sentence(r,lex,conditionOnly=false) {
     return mark(x,/(^| )(או|וגם)($| )/.test(text)?'״'+text+'״':text);
   }
 
+  function quantified(x,negative=false,continuation=false){
+    const {slot,variable,sort}=x.binding;
+    const exists=x.op==='some';
+    const bind=parts=>form(x.op,parts,{value:[variable,sort],slot});
+    const bound=exists&&!continuation&&boundedValue(x.body,slot);
+    const chain=exists&&x.body.op==='some';
+    const [guard,result]=x.body.parts??[];
+    const restriction=!exists&&x.body.op==='or'&&x.body.parts.length===2&&
+      guard.op==='not'&&guard.call&&guard.slots.includes(slot);
+    const parts=[];
+    if(chain){
+      parts.push(name(refs[slot]),quantified(x.body,false,true));
+    }else if(restriction){
+      // Only the body of this universal is an implication. No assertion
+      // is made that anyone satisfies its antecedent.
+      const condition=point({...guard,op:'call',antecedent:true});
+      parts.push(name(refs[slot]),', ',form('implies',[cue('אם'),' ',condition,', ',cue('אז'),' ',point(result)]));
+    }else if(bound){
+      const {subject,test}=bound;
+      const args=subject.slots.slice(0,-1).map(i=>refs[i]);
+      const descriptor='ל״'+lex.term(subject.call[1])+'״'+(args.length?' ('+args.join(', ')+')':'');
+      const date=lex.calendar(sort)&&dateLiteral(test.right.value);
+      const value=literal(test.right,date||'<bdi dir="ltr">'+esc(test.right.value)+'</bdi>');
+      const predicate=compare(test,role(slot),value,date?calendarTests:tests,date?' ':'');
+      parts.push(form('relative',[mark(subject,descriptor),date?' תאריך':' ערך ש',predicate]));
+    }else{
+      parts.push(name(refs[slot]),exists?' כך ש':x.body.parts?' ':' מתקיים ש',point(x.body));
+    }
+    if(continuation)return bind([cue(chain?', ':' ו'),...parts]);
+    if(negative)return form('not',[cue(chain?'אין צירוף של':'אין'),' ',bind(parts)]);
+    return bind([cue(chain?'יש צירוף של':exists?'יש':'לכל'),' ',...parts]);
+  }
+
   function point(x,person=false){
+    if(x.op==='some'||x.op==='every')return quantified(x);
+    if(x.op==='not'&&x.body){
+      if(x.body.op==='some')return quantified(x.body,true);
+      if(x.body.parts){
+        const lead=x.body.op==='and'?'התנאים שלהלן אינם מתקיימים כולם יחד':'אף אחד מאלה אינו מתקיים';
+        return form('not',[cue(lead),':',form(x.body.op,list(x.body.parts.map(y=>point(y))))]);
+      }
+      return form('not',[cue('התנאי הבא אינו מתקיים'),':',...list([point(x.body)])]);
+    }
     if(x.op==='compare')return comparison(x,refs,lex);
     if(x.parts){
       const bare=y=>y.op==='not'&&!word(y);
@@ -269,7 +318,7 @@ export function sentence(r,lex,conditionOnly=false) {
     const scope=join(refs.slice(0,r.roles.length).map(name),'ו');
     if(tree.op==='compare'&&!clause.witnesses.length&&plan.bindings.every(b=>b.uses.length))
       return wrap('אם ',point(tree));
-    const witnesses=refs.slice(r.roles.length);
+    const witnesses=refs.slice(r.roles.length,env.length);
     const binder=witnesses.length?'יש '+join(witnesses.map(name),'ו')+
       (tree.parts&&witnesses.length===1&&witnesses[0]==='אדם'?' שלגביו ':' כך ש'):'';
     return wrap('לעניין '+scope+', אם '+binder,point(tree));
@@ -337,9 +386,9 @@ function dateLiteral(value){
 function literal(x,text){
   return form('value',[text],{value:x.value});
 }
-function compare(x,left,right,words){
+function compare(x,left,right,words,space=' '){
   const operator=words[x.test];
-  return form('compare',[left,' ',cue(operator),right],{value:x.test});
+  return form('compare',[left,space,cue(operator),right],{value:x.test});
 }
 function comparison(x,refs,lex){
   const {left,right}=x;

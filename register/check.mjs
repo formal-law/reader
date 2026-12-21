@@ -25,12 +25,15 @@ for(const unsafe of [
   withBody(['call','גר_בדירה',call(2)[2].toReversed()]),
   withBody(['call','גר_בדירה',[['role','פ'],['value','ד']]]),
   withBody(['call','external',call(2)[2]]),
-  withBody(['not',body]), withBody(['some','פ','אדם',call(2)])
+  withBody(['not',['call','external',call(2)[2]]]), withBody(['some','פ','אדם',call(2)])
 ]){
   const trace=[];
   assert.equal(print(unsafe,plain,trace),null);
   assert.equal(trace.length,0);
 }
+const negated=[];
+assert(print(withBody(['not',body]),plain,negated).includes('אינם מתקיימים כולם יחד'));
+assert.deepEqual(negated,calls);
 const custom=lexicon({inputs,relations:[rule]}, {frames:{
   'אדם,דירה':{subject:'אדם', scope:'ביחס לדירה', words:{
     בעל_הדירה:{positive:'הוא בעל הדירה'},

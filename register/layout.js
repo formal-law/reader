@@ -36,6 +36,7 @@ export function meaning(phrase) {
     case 'none': return combine('and',children.map(x=>['not',x]));
     case 'notAll': return combine('or',children.map(x=>['not',x]));
     case 'except': return combine('and',[children[0],...children.slice(1).map(x=>['not',x])]);
+    case 'implies': return ['or',['not',children[0]],...children.slice(1)];
     case 'relative': return combine('and',children);
     case 'and': case 'or': return combine(kind,children);
     case 'clause': return {
@@ -60,12 +61,12 @@ function combine(kind,xs){
 // Markup may surround several semantic parts. Keep their source order
 // and let only the lexical adapter pick the order inside an atom.
 export function html(phrase, register, annotate) {
-  function emit(piece,parent) {
+  function emit(piece,parent,outer=[]) {
     if(typeof piece==='string')return piece;
     if(piece.indicator!==undefined){
       const compare=parent.kind==='compare'?' data-comparison="'+
         ({'<':'&lt;','>':'&gt;','≤':'≤','≥':'≥','=':'='})[parent.value]+'"':'';
-      const key=annotate?.(parent,piece.indicator);
+      const key=annotate?.(outer.length?{...parent,outer}:parent,piece.indicator);
       const target=Number.isSafeInteger(key)?' data-logic="'+key+'" role="button" tabindex="0"':'';
       return '<strong'+compare+target+'>'+piece.indicator+'</strong>';
     }
@@ -78,7 +79,9 @@ export function html(phrase, register, annotate) {
       }).filter(Boolean).join(' '):piece.text;
       return '<a class="predicate" data-call="'+key+'" href="#call-'+key+'">'+content+'</a>'+(piece.after||'');
     }
-    return piece.parts.map(part=>emit(part,piece)).join('');
+    const inner=piece.slot!==undefined&&['some','every','count'].includes(piece.kind)?
+      outer.concat([piece.value]):outer;
+    return piece.parts.map(part=>emit(part,piece,part.indicator===undefined?inner:outer)).join('');
   }
   return emit(phrase);
 }
@@ -103,8 +106,31 @@ function sameExpression(left,right) {
   return left.every((x,i)=>sameExpression(x,right[i]));
 }
 
+// Identically spelled variables in sibling scopes are distinct. Formula
+// equality alone cannot detect a misplaced reference between those scopes.
+function scoped(phrase){
+  const {bindings}=phrase;
+  if(!bindings.some(b=>b.outer))return true;
+  const top=bindings.filter(b=>!b.outer).map(b=>b.slot);
+  const seen=new Set(top);
+  function visit(node,visible){
+    if(node.kind==='role'){
+      return visible.includes(node.slot)&&bindings[node.slot]?.variable===node.value;
+    }
+    if(['some','every','count'].includes(node.kind)){
+      const b=bindings[node.slot];
+      if(!b||seen.has(node.slot)||b.scope!==node.kind||!sameExpression(b.outer,visible)||
+          !sameExpression(node.value,[b.variable,b.sort]))return false;
+      seen.add(node.slot);
+      visible=visible.concat(node.slot);
+    }
+    return node.parts.every(x=>!x.kind||visit(x,visible));
+  }
+  return visit(phrase,top)&&seen.size===bindings.length;
+}
+
 export function matchesClause(phrase,clause) {
-  if(phrase?.kind!=='clause')return false;
+  if(phrase?.kind!=='clause'||!scoped(phrase))return false;
   const result=meaning(phrase);
   return sameExpression(result.witnesses,clause.witnesses)&&sameExpression(result.body,clause.body);
 }
