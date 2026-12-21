@@ -138,3 +138,36 @@ assert.equal(reading(boundRule(send('א','ג')),writing,fail),null);
 assert.equal(reading({...boundRule(opposite),roles:[pair[0],pair[0]]},writing,fail),null);
 assert.equal(reading({...boundRule(opposite,1),roles:[['א','מסמך']]},writing,fail),null);
 console.log('Repeated types, witness scope, identity and argument direction passed.');
+
+// An independent vocabulary can use the same subject plan. Neither
+// an unrelated actor nor a different connective licenses a relative.
+const place=['מ','מקום'], agent=['א','אדם'];
+const both=[place,agent];
+const site=name=>({name,roles:both});
+const events=['בדק','חתם'].map(site);
+const names=lexicon({inputs:events,relations:[]},{frames:{'מקום,אדם':{words:{
+  בדק:{nominal:{slot:2,text:'בודק ל{1}'}},
+  חתם:{relative:{slot:2,text:'חתם ב{1}'}}
+}}}});
+const at=(id,p)=>['call',id,[['role','מ'],['role',p]]];
+const restrict=(op,p='א')=>({roles:p==='א'?[place]:[place,['ב','אדם']],
+  clauses:[{witnesses:[agent],body:[op,at('בדק','א'),at('חתם',p)]}]});
+const strip=s=>s.replace(/<[^>]*>/g,'');
+assert.equal(strip(print(restrict('and'),names)),'אם יש בודק למקום שחתם במקום');
+assert(!print(restrict('or'),names).includes('בודק'));
+assert(!print(restrict('and','ב'),names).includes('בודק'));
+const numeric=(op,right,left=['role','ד'])=>({roles:[['ד','תאריך']],
+  clauses:[{witnesses:[],body:['compare',op,left,right]}]});
+const calendar=lexicon({inputs:[],relations:[]},{calendar:['תאריך']});
+for(const [op,phrase] of [['<','לפני'],['≤','לא יאוחר מ־'],['=','ביום'],['≥','לא לפני'],['>','אחרי']]){
+  const q=numeric(op,['value','20240229']);
+  assert(strip(print(q,calendar)).includes(phrase));
+  assert(strip(print(q,calendar)).includes('29 בפברואר 2024'));
+  assert(strip(print(q)).includes('20240229'));
+}
+assert(strip(print(numeric('<',['value','20230229']),calendar)).includes('20230229'));
+const money=numeric('≤',['value','9007199254740993'],['sub',['role','ד'],
+  ['mul',['value','2'],['add',['value','3'],['value','5']]]]);
+assert.equal(strip(print(money,calendar)),'אם הערך של (תאריך פחות (2 כפול (3 ועוד 5))) אינו עולה על 9007199254740993');
+assert.equal(print(numeric('≤',['value','10'],['role','missing'])),null);
+console.log('Subject sharing, date boundaries, exact numerals and arithmetic grouping passed.');

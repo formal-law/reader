@@ -1,4 +1,4 @@
-import {escape as esc, name, sharedFrame, boundFrame} from './structure.js';
+import {escape as esc, name, sharedFrame, clausePlan, relativeSubject} from './structure.js';
 
 
 // Grammatical person nouns. A homonym over a case or office need not
@@ -23,7 +23,8 @@ export function lexicon({inputs,relations},dict={}) {
     labels.set(key,spaced(key));
   const term=k=>labels.get(k)||spaced(k);
   const sort=s=>Object.hasOwn(dict.sorts??{},s)?dict.sorts[s]:spaced(s);
-  return {term,sort,frame,lookup:k=>lookup.get(k)};
+  const calendar=s=>dict.calendar?.includes(s)===true;
+  return {term,sort,frame,calendar,lookup:k=>lookup.get(k)};
 }
 
 // Only negate a finite verb directly when its scope is unambiguous.
@@ -70,12 +71,10 @@ export function alternatives(r,lex,register) {
 }
 
 function render(r,lex,register,conditionOnly) {
-  const shared=sharedFrame(r,lex.lookup);
-  const ordinary=shared||sharedFrame(r,lex.lookup,{subsets:true});
-  const bound=!ordinary&&!conditionOnly&&boundFrame(r,lex.lookup);
-  const tree=ordinary||bound?.tree;
-  if(!tree)return null;
-  const env=bound?bound.env:r.roles;
+  const plan=clausePlan(r,lex.lookup);
+  if(!plan)return null;
+  const {tree,env}=plan;
+  const shared=plan.frame==='shared', bound=plan.frame==='explicit';
   const types=env.map(([,s])=>lex.sort(s));
   const refs=env.map(([v],i)=>{
     const type=types[i];
@@ -100,11 +99,24 @@ function render(r,lex,register,conditionOnly) {
     const n=register(x.call,env,origin);
     return '<a class="predicate" data-call="'+n+'" href="#call-'+n+'">'+esc(text)+'</a>';
   }
+  function fill(x,pattern,implicit=-1){
+    const args=x.slots.map(i=>refs[i]);
+    const indices=Array.from(pattern.matchAll(/\{(\d+)\}/g),m=>Number(m[1])-1);
+    if(implicit>=0)indices.push(implicit);
+    if(indices.length!==args.length||indices.sort((a,b)=>a-b).some((slot,i)=>slot!==i))
+      throw Error('Each argument must occur once in '+x.call[1]);
+    return pattern.replace(/\{(\d+)\}/g,(_,i)=>{
+      const ref=args[Number(i)-1];
+      return bound&&ref==='אדם'?'אדם זה':ref;
+    });
+  }
   function condition(x){
     const text=lex.term(x.call[1]);
     return mark(x,/(^| )(או|וגם)($| )/.test(text)?'״'+text+'״':text);
   }
   function point(x,person=false){
+    if(x.op==='compare')return comparison(x,refs,lex);
+
     if(x.parts){
       // A conjunction of exclusions means none. A disjunction of
       // exclusions only requires that at least one condition fail.
@@ -134,15 +146,7 @@ function render(r,lex,register,conditionOnly) {
         return mark(x,subject+(x.op==='not'?' אינו ':' הוא ')+word(x).personNoun);
       }
       const pattern=word(x)?.[x.op==='not'?'negativePattern':'pattern'];
-      if(pattern){
-        const slots=Array.from(pattern.matchAll(/\{(\d+)\}/g),m=>Number(m[1])).sort((a,b)=>a-b);
-        if(slots.length!==args.length||slots.some((slot,i)=>slot!==i+1))
-          throw Error('Each argument must occur once in '+x.call[1]);
-        return mark(x,pattern.replace(/\{(\d+)\}/g,(_,i)=>{
-          const ref=args[Number(i)-1];
-          return bound&&ref==='אדם'?'אדם זה':ref;
-        }));
-      }
+      if(pattern)return mark(x,fill(x,pattern));
       if(bound){
         const atom=mark(x,'״'+lex.term(x.call[1])+'״ ('+args.join(', ')+')');
         return x.op==='not'?atom+' <strong>אינו מתקיים</strong>':atom;
@@ -160,7 +164,26 @@ function render(r,lex,register,conditionOnly) {
   }
 
   if(bound){
+    const relative=relativeSubject(plan);
+    if(relative){
+      const {subject,head,modifier,sort,dependent}=relative;
+      const noun=word(subject)?.nominal;
+      if(noun?.slot===head+1){
+        const relativeVerb=modifier.call&&word(modifier)?.relative;
+        if(relativeVerb&&relativeVerb.slot===dependent+1){
+          return 'אם יש '+mark(subject,fill(subject,noun.text,head))+' ש'+
+            mark(modifier,fill(modifier,relativeVerb.text,dependent));
+        }
+        if(modifier.op==='compare'&&lex.calendar(sort)){
+          const date=dateLiteral(modifier.right.value);
+          if(date)return 'אם יש '+mark(subject,fill(subject,noun.text,head))+' '+
+            tested(modifier.test,calendarTests[modifier.test]+date);
+        }
+      }
+    }
     const scope=join(refs.slice(0,r.roles.length).map(name),'ו');
+    if(tree.op==='compare'&&!r.clauses[0].witnesses.length&&
+       plan.bindings.every(b=>b.uses.length))return 'אם '+point(tree);
     const witnesses=refs.slice(r.roles.length);
     const binder=witnesses.length?'יש '+join(witnesses.map(name),'ו')+
       (tree.parts&&witnesses.length===1&&witnesses[0]==='אדם'?' שלגביו ':' כך ש'):'';
@@ -214,4 +237,35 @@ function render(r,lex,register,conditionOnly) {
     return subject+' ש'+point(tree,true);
   }
   return 'לעניין '+scope+', אם '+point(tree);
+}
+
+const tests={'<':'קטן מ־','≤':'אינו עולה על ','=':'שווה ל־','≥':'אינו קטן מ־','>':'גדול מ־'};
+const calendarTests={'<':'לפני ','≤':'לא יאוחר מ־','=':'ביום ','≥':'לא לפני ','>':'אחרי '};
+const operations={add:'ועוד',sub:'פחות',mul:'כפול'};
+const months='ינואר פברואר מרץ אפריל מאי יוני יולי אוגוסט ספטמבר אוקטובר נובמבר דצמבר'.split(' ');
+
+function dateLiteral(value){
+  if(!/^[1-9][0-9]{7}$/.test(value))return null;
+  const year=Number(value.slice(0,4)),month=Number(value.slice(4,6)),day=Number(value.slice(6));
+  const date=new Date(Date.UTC(year,month-1,day));
+  if(date.getUTCFullYear()!==year||date.getUTCMonth()!==month-1||date.getUTCDate()!==day)return null;
+  return '<bdi title="'+value+'">'+day+' ב'+months[month-1]+' '+year+'</bdi>';
+}
+
+function tested(test,text){
+  return '<strong data-comparison="'+esc(test)+'">'+text+'</strong>';
+}
+
+function comparison(x,refs,lex){
+  const {left,right,test}=x;
+  if(left.op==='role'&&right.op==='value'&&lex.calendar(left.sort)){
+    const date=dateLiteral(right.value);
+    if(date)return name(refs[left.slot])+' '+tested(test,calendarTests[test])+date;
+  }
+  function quantity(q){
+    if(q.op==='role')return name(refs[q.slot]);
+    if(q.op==='value')return '<bdi dir="ltr">'+esc(q.value)+'</bdi>';
+    return '('+quantity(q.left)+' '+operations[q.op]+' '+quantity(q.right)+')';
+  }
+  return 'הערך של '+quantity(left)+' '+tested(test,tests[test])+quantity(right);
 }

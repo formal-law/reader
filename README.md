@@ -6,13 +6,30 @@ Run `python3 -B pack_reader.py reader.pyz` to package the offline renderer, then
 
 `register/structure.js` renders the trees returned by `law structure BOOK`. Supply operator words and a callback that registers each occurrence with its ordered arguments and surrounding bindings. The callback returns an integer key. The host can then attach local definition links, distinguish external calls and present its own inspection panel. This path needs no evaluator, evidence or case roster. Serve it as an ES module.
 
+### From a rule to a sentence
+
+`clausePlan(rule, lookup)` in `register/structure.js` analyzes one clause
+without looking at the language of the document. Each binding records its
+sort, position, scope and occurrences. The tree keeps references to source
+nodes, ordered argument slots and both operands of each comparison.
+The frame specifies whether the heading tuple can be shared, only subsets
+are used in order, or arguments must stay explicit. An unsupported clause
+returns null before any occurrences are registered. This is a presentation
+analysis of parsed syntax. It does not replace the book type checker.
+
+`relativeSubject(plan)` identifies one local binding shared by a positive
+description and a second predicate or numeric bound. The description must
+account for all heading roles as well. The planner leaves each call intact.
+A language adapter may then realize one noun with a relative clause. It
+cannot use this transformation for a disjunction or for independent witnesses.
+
 ### Hebrew reading style
 
 `register/hebrew.js` takes the parsed declarations and optional lexical data. It needs no source quotation, case facts or book ID. The host selects any vocabulary. Bind terms by relation identity and ordered sorts. The grammatical subject, inflected words and namespace conventions are presentation data. The tree determines polarity, grouping and whether a noun can introduce the other conjuncts.
 
-`sharedFrame` factors out a repeated tuple only for one unguarded clause whose leaves use exactly the heading roles in the same order and with the same sorts. Constants, unknown calls and negated groups keep the explicit rendering. For different ordered subsets of the heading the reader names the participants again. Each typed phrase pattern must use every slot exactly once. For example, a two-place predicate may present the second participant before the first. The inspector still receives the original call. A negated group is never treated as a list of independent negative calls. The exclusion form needs a positive description of a person and individually negated class nouns on that same participant.
+`sharedFrame` factors out a repeated tuple only for one unguarded clause whose leaves use exactly the heading roles in the same order and with the same sorts. Constant arguments in calls, unknown calls and negated groups keep the explicit rendering. For different ordered subsets of the heading the reader names the participants again. Each typed phrase pattern must use every slot exactly once. For example, a two-place predicate may present the second participant before the first. The inspector still receives the original call. A negated group is never treated as a list of independent negative calls. The exclusion form needs a positive description of a person and individually negated class nouns on that same participant.
 
-When a type repeats or a clause binds a witness, `boundFrame` instead
+When a type repeats or a clause binds a witness, the explicit frame
 keeps every argument. Each mention points to a slot in the heading followed
 by the witnesses. Sorts are checked against the called predicate in call
 order. The Hebrew renderer distinguishes repeated types by their variable
@@ -21,6 +38,14 @@ its negation asserts identity or difference. Witnesses stay under one
 existential binder across the whole clause. A missing phrase pattern falls
 back to an ordered argument list. Conflicting binders and unused witnesses
 keep the explicit rendering.
+
+In lexical data a `nominal` or `relative` entry gives the one-based
+`slot` of the grammatical subject and `text` with a placeholder for each
+remaining argument. This slot must match the shared binding at that call
+site. A comparison keeps the original operand order, arithmetic grouping
+and exact numeral strings. Calendar wording requires a sort explicitly
+listed in the vocabulary's `calendar` array and a valid Gregorian YYYYMMDD
+literal. This convention supplies no date arithmetic or deadline policy.
 
 For conditions on one shared tuple, the Hebrew reader can state the scope of
 negation once above a list. A conjunction of negative calls excludes every
