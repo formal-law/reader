@@ -69,9 +69,13 @@ function group(kind, lead, items) {
   return form(kind,[cue(lead),':',...list(items)]);
 }
 
-export function reading(r,lex,register,annotate) {
+function checkedSentence(r,lex) {
   const body=sentence(r,lex);
-  return body&&matchesClause(body,r.clauses[0])?html(body,register,annotate):null;
+  return body&&matchesClause(body,r.clauses[0])?body:null;
+}
+export function reading(r,lex,register,annotate) {
+  const body=checkedSentence(r,lex);
+  return body?html(body,register,annotate):null;
 }
 
 function reference(type,v,labelled){
@@ -119,9 +123,17 @@ export function groundSentences(r,lex,{tables=false}={}) {
   return {lead:scope+'די באחת מהחלופות שלהלן',items:branches};
 }
 
-export function alternatives(r,lex,register,annotate,options) {
+function checkedGroups(r,lex,options) {
   const groups=groundSentences(r,lex,options);
-  if(!groups||!groups.items.every((item,i)=>matchesClause(item,r.clauses[i])))return null;
+  return groups&&groups.items.every((item,i)=>matchesClause(item,r.clauses[i]))?groups:null;
+}
+
+export function alternatives(r,lex,register,annotate,options) {
+  const groups=checkedGroups(r,lex,options);
+  return groups?renderGroups(groups,register,annotate):null;
+}
+
+function renderGroups(groups,register,annotate){
   return {
     lead:groups.lead,headings:groups.headings,
     items:groups.items.map((branch,i)=>{
@@ -132,6 +144,31 @@ export function alternatives(r,lex,register,annotate,options) {
       const n=groups.headings.length;
       return {cells:terms.slice(0,n).map(render),condition:terms[n]?render(terms[n]):null};
     })
+  };
+}
+
+// Coverage governs the use of the whole definition. When it fails the
+// provider answers for that particular tuple. Conjoining it to the body
+// would silently replace the provider's answer with a negative.
+export function definition(r,lex,register,annotate,options){
+  let coverage=null;
+  const head=r.coverage?{...r,coverage:null}:r;
+  if(r.coverage){
+    if(r.coverage[0]!=='call')return null;
+    const guard={body:r.coverage,witnesses:[]};
+    const local={...head,clauses:[guard]};
+    const plan=clausePlan(local,lex.lookup);
+    if(!plan)return null;
+    coverage=realize(local,lex,{...plan,frame:'explicit'},true);
+    if(!coverage||!matchesClause(coverage,guard))return null;
+  }
+  const groups=checkedGroups(head,lex,options);
+  const clause=groups?null:checkedSentence(head,lex);
+  if(!groups&&!clause)return null;
+  return {
+    coverage:coverage&&html(coverage,(n,env,o)=>register(n,env,{...o,coverage:true})),
+    groups:groups&&renderGroups(groups,register,annotate),
+    text:clause&&html(clause,register,annotate)
   };
 }
 
@@ -244,10 +281,28 @@ function realize(r,lex,plan,conditionOnly,labelledTypes=new Set(),table=null){
       {value:[value.slice(0,-1),value.at(-1)],slots});
   }
 
+  function across(x){
+    const report=n=>mark(n,explicit(n));
+    const sources=x.sources?form('sources',[' כאשר רשאים להשתנות רק הממצאים שבבסיס ',
+      ...sequence(x.sources.map(report),' ו')]):form('record',[]);
+    const pairs=x.pairs.map(([current,alternative])=>form('pair',[
+      'התשובה על ',report(current),' ברשומה הנוכחית זהה לתשובה על ',report(alternative),' בחלופה'
+    ]));
+    const reports=form('reports',pairs.length?[', שבה ',...sequence(pairs,' וכן ')]:[]);
+    const lead=x.all?'בכל חלופה מותרת':'בחלופה מותרת אחת לפחות';
+    const body=point(x.body);
+    return form('across',[cue(lead),sources,reports,' מתקיים התנאי הבא:',...list([body])],{value:x.all});
+  }
+
   function point(x,person=false){
+    if(x.op==='across')return across(x);
+    if(x.op==='applies')return form('applies',[
+      cue('חלה החלופה'),' ״'+esc(x.label)+'״ של ',mark(x.target,explicit(x.target))
+    ],{value:x.label});
     if(x.op==='some'||x.op==='every')return quantified(x);
     if(x.op==='not'&&x.body){
       if(x.body.op==='some')return quantified(x.body,true);
+      if(x.body.op==='applies')return form('not',[cue('לא'),' ',point(x.body)]);
       if(x.body.parts){
         const lead=x.body.op==='and'?'התנאים שלהלן אינם מתקיימים כולם יחד':'אף אחד מאלה אינו מתקיים';
         return form('not',[cue(lead),':',form(x.body.op,list(x.body.parts.map(y=>point(y))))]);

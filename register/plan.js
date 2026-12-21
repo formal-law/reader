@@ -59,7 +59,29 @@ export function clausePlan(rule,lookup) {
     return left&&right?{op,left,right,source:node}:null;
   }
   function visit(source,scope) {
-    const [op,a,b,c]=source;
+    const [op,a,b,c,d]=source;
+    if(op==='applies'){
+      ordered=false;
+      const target=b[0]==='call'&&visit(b,scope);
+      const grounds=target&&lookup(b[1])?.clauses;
+      if(!grounds||grounds.filter(g=>g.label===a).length!==1)return null;
+      return {op,label:a,target:{...target,ground:a},source};
+    }
+    if(op==='across'){
+      ordered=false;
+      const test=(node,purpose)=>{
+        if(node[0]!=='call')return null;
+        if(purpose==='source'&&lookup(node[1])?.clauses)return null;
+        const parsed=visit(node,scope);
+        return parsed?{...parsed,purpose}:null;
+      };
+      const sources=b?.map(n=>test(n,'source'))??null;
+      const pairs=d.map(([l,r])=>[test(l,'current'),test(r,'alternative')]);
+      if(typeof a!=='boolean'||sources&&(!sources.length||sources.includes(null))||
+         pairs.some(pair=>pair.includes(null)))return null;
+      const body=visit(c,scope);
+      return body?{op,all:a,sources,pairs,body,source}:null;
+    }
     if(op==='some'||op==='every'){
       ordered=false;
       const local=extend(scope,op,a,b);

@@ -33,6 +33,14 @@ export function meaning(phrase) {
     case 'equal': case 'add': case 'sub': case 'mul': return [kind,...children];
     case 'compare': return ['compare',value,...children];
     case 'not': return ['not',...children];
+    case 'applies': return ['applies',value,only(children)];
+    case 'record': return null;
+    case 'sources': case 'reports': case 'pair': return children;
+    case 'across': {
+      const [sources,reports,body]=children;
+      if(children.length!==3)throw Error('An alternative needs a domain, reports and body');
+      return ['across',value,sources,body,reports];
+    }
     case 'none': return combine('and',children.map(x=>['not',x]));
     case 'notAll': return combine('or',children.map(x=>['not',x]));
     case 'except': return combine('and',[children[0],...children.slice(1).map(x=>['not',x])]);

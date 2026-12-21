@@ -6,6 +6,8 @@ import {form} from './layout.js';
 export function occurrence(node,wording,plan,references){
   const {call,scope,slots,args}=node;
   const origin={negative:node.op==='not',slots:slots.map(i=>i===null?null:scope.slots.indexOf(i))};
+  if(node.ground!==undefined)origin.appliedGround=node.ground;
+  if(node.purpose)origin.purpose=node.purpose;
   if(node.antecedent)origin.antecedent=true;
   if(plan.frame==='explicit'){
     origin.references=slots.map(i=>i===null?null:references[i]);

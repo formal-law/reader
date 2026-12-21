@@ -235,3 +235,35 @@ tuple contributes its last value once. Distinct tuples with equal amounts
 are still distinct. The renderer also keeps `size`, measured literals and
 all operand order and grouping. `node register/check-quantities.mjs` checks
 these cases, including nested scopes and a change of the amount field.
+
+### Definitions, applicability and alternatives
+
+Use `definition(rule, lex, register, annotate, options)` for a complete
+definition. A successful result has an optional `coverage` fragment plus
+either `text` or `groups`. Display the coverage separately. It specifies
+where to consult the clauses. Elsewhere a provider supplies the answer
+about that tuple. The older body-only functions decline a guarded rule.
+No links are registered until all branches and the guard have been checked.
+
+`applies` selects one labelled ground, whose identity reaches the inspector
+as `origin.appliedGround`. `across` retains the quantifier, the source cells
+or whole-record scope, and each ordered pair of reports. `origin.purpose`
+distinguishes a source, a current report and an alternative report.
+Matching can compare different questions. An empty set of matches
+satisfies the universal and fails the existential. Run
+`node register/check-alternatives.mjs` to exercise these distinctions.
+
+### Trying a new corpus
+
+```sh
+law structure BOOK | node tools/check_structure.mjs --strict
+node tools/check_structure.mjs exports/*.json.gz
+```
+
+The check runs with no book vocabulary. It compares the ordered calls,
+lexical environments, coverage and clause locations against the explicit
+printer. It also checks the link order and the identity of the original
+syntax nodes. To require a structured sentence for every definition use
+`--strict`. Otherwise the tool reports each fallback and continues.
+A successful run measures structural coverage only. It neither translates
+identifiers nor checks the phrasing of the text.
