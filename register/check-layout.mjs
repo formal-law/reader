@@ -42,6 +42,19 @@ assert(!matchesClause(bound,rule(grouped,1).clauses[0]));
 const reordered=layout(a);
 root(reordered).parts.reverse();
 assert(!matchesClause(reordered,rule(a).clauses[0]));
+for(const corrupt of [
+  node=>node.parts[0].slot=1,
+  node=>node.call=b,
+  node=>node.call=['call',node.value,node.call[2].toReversed()],
+  node=>node.origin.identities=[1,0],
+  node=>node.origin.slots=[1,0],
+  node=>node.context=node.context.toReversed()
+]){
+  const phrase=layout(a);
+  corrupt(root(phrase));
+  assert.deepEqual(meaning(phrase).body,a);
+  assert(!matchesClause(phrase,rule(a).clauses[0]));
+}
 const test=['compare','<',['sub',['role','s'],['value','2']],['value','7']];
 const calculation=layout(test);
 clauses(root(calculation))[0].parts.reverse();

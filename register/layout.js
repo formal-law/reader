@@ -46,6 +46,7 @@ export function meaning(phrase) {
     case 'except': return combine('and',[children[0],...children.slice(1).map(x=>['not',x])]);
     case 'implies': return ['or',['not',children[0]],...children.slice(1)];
     case 'relative': return combine('and',children);
+    case 'witness': return only(children);
     case 'and': case 'or': return combine(kind,children);
     case 'clause': return {
       witnesses:phrase.bindings.filter(b=>b.scope==='witness').map(b=>[b.variable,b.sort]),
@@ -77,7 +78,8 @@ export function html(phrase, register, annotate) {
   // The callback's keys belong to this rendering alone. Share a
   // description by binding identity within this ground, never by name.
   const descriptions=new Map();
-  function emit(piece,parent,outer=[]) {
+  const anchors=new WeakMap();
+  function emit(piece,parent,outer=[],anchor) {
     if(typeof piece==='string')return piece;
     if(piece.indicator!==undefined){
       const compare=parent.kind==='compare'?' data-comparison="'+
@@ -88,9 +90,11 @@ export function html(phrase, register, annotate) {
     }
     if(piece.kind==='call'){
       const {identities,introduces}=piece.origin;
-      const describedBy=identities?.map(slot=>descriptions.get(slot)??null);
+      const describedBy=piece.origin.inherited?identities.map((_,position)=>({key:anchor,position})):
+        identities?.map(slot=>descriptions.get(slot)??null);
       const origin=describedBy?.some(Boolean)?{...piece.origin,describedBy}:piece.origin;
       const key=register(piece.call,piece.context,origin);
+      if(piece.origin.anchor)anchors.set(piece,key);
       if(introduces!==undefined&&identities?.[introduces]!=null)
         descriptions.set(identities[introduces],{key,position:introduces});
       const content=piece.realized?piece.parts.map(part=>{
@@ -102,7 +106,11 @@ export function html(phrase, register, annotate) {
     }
     const locals=declarations(piece);
     const inner=locals.length?outer.concat(locals):outer;
-    const content=piece.parts.map(part=>emit(part,piece,part.indicator===undefined?inner:outer)).join('');
+    const content=piece.parts.map(part=>{
+      const text=emit(part,piece,part.indicator===undefined?inner:outer,anchor);
+      if(part.origin?.anchor)anchor=anchors.get(part);
+      return text;
+    }).join('');
     return piece.cell?emit(cue(content),piece,outer):content;
   }
   return emit(phrase);
@@ -128,16 +136,48 @@ function sameExpression(left,right) {
   return left.every((x,i)=>sameExpression(x,right[i]));
 }
 
+// The ordered fields shown by the inspector must name exactly the bindings
+// used in the sentence, even when it mentions them in a different order.
+function traced(node,visible,bindings){
+  const {origin,context}=node;
+  if(!origin||context?.length!==visible.length||!visible.every((slot,i)=>
+    context[i][0]===bindings[slot].variable&&context[i][1]===bindings[slot].sort))return false;
+  const args=node.parts.filter(p=>p.kind);
+  if(node.call?.[0]!=='call'||node.call[1]!==node.value||node.call[2]?.length!==args.length)return false;
+  return args.length===origin.identities?.length&&args.length===origin.slots?.length&&
+    args.every((p,i)=>{
+      const slot=p.kind==='role'?p.slot:null;
+      const position=node.realized?p.position:i;
+      const source=node.call[2][position];
+      return source?.[0]===p.kind&&source[1]===p.value&&origin.identities[position]===slot&&
+        origin.slots[position]===(slot===null?null:visible.indexOf(slot));
+    });
+}
+
 // Identically spelled variables in sibling scopes are distinct. Formula
 // equality alone cannot detect a misplaced reference between those scopes.
 function scoped(phrase){
-  const {bindings}=phrase;
-  if(!bindings.some(b=>b.outer))return true;
+  const {bindings,witnessSlot}=phrase;
+  if(!bindings.every((b,i)=>b.slot===i))return false;
   const top=bindings.filter(b=>!b.outer).map(b=>b.slot);
   const seen=new Set(top);
-  function visit(node,visible){
+  // The reader may introduce a clause witness after independent conjuncts.
+  // Its syntactic scope in the book still covers the entire clause. Check
+  // that the shorter spoken scope actually includes all of its uses.
+  let introduced=false;
+  function visit(node,visible,inside=false,positive=true,anchor){
     if(node.kind==='role'){
-      return visible.includes(node.slot)&&bindings[node.slot]?.variable===node.value;
+      return (inside||node.slot!==witnessSlot)&&visible.includes(node.slot)&&
+        bindings[node.slot]?.variable===node.value;
+    }
+    if(node.kind==='witness'){
+      if(!positive||introduced||node.slot!==witnessSlot||bindings[node.slot]?.scope!=='witness')return false;
+      introduced=inside=true;
+    }
+    if(node.kind==='call'){
+      if(!traced(node,visible,bindings))return false;
+      if(node.origin.inherited&&(!anchor||node.origin.implicit!==anchor.introduces||
+        !sameExpression(node.origin.identities,anchor.identities)))return false;
     }
     for(const [i,field] of declarations(node).entries()){
       const slot=node.kind==='sum'?node.slots[i]:node.slot;
@@ -147,9 +187,17 @@ function scoped(phrase){
       seen.add(slot);
       visible=visible.concat(slot);
     }
-    return node.parts.every(x=>!x.kind||visit(x,visible));
+    const conjunct=positive&&(node.kind==='clause'||node.kind==='and');
+    for(const part of node.parts){
+      if(part.kind&&!visit(part,visible,inside,conjunct,anchor))return false;
+      if(part.origin?.anchor){
+        if(node.kind!=='relative'||part.origin.introduces===undefined)return false;
+        anchor=part.origin;
+      }
+    }
+    return true;
   }
-  return visit(phrase,top)&&seen.size===bindings.length;
+  return visit(phrase,top)&&seen.size===bindings.length&&(introduced===(witnessSlot!==undefined));
 }
 
 export function matchesClause(phrase,clause) {

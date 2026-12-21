@@ -136,21 +136,35 @@ export function sharedFrame(rule,lookup,{subsets=false}={}){
   return plan&&(plan.frame==='shared'||(subsets&&plan.frame==='subset'))?plan.tree:null;
 }
 
-// A relative clause can share a subject only if both constituents use
-// the same locally bound slot. Keep both origins and their order.
+// One noun can stand for the witness of a whole run of predicates.
+// In A(y) and B(y,x) and C(x), the spoken introduction of x may follow
+// A(y). Never move it through an alternative, a negative or a binder.
 export function relativeSubject(plan){
-  const {tree,bindings}=plan;
-  const locals=bindings.filter(b=>b.scope==='witness');
-  if(locals.length!==1||tree.op!=='and'||tree.parts.length!==2)return null;
-  const [subject,modifier]=tree.parts;
-  const {slot,sort}=locals[0];
-  if(!subject.call||subject.op!=='call'||subject.slots.includes(null)||!subject.slots.includes(slot)||
-     new Set(subject.slots).size!==bindings.length||subject.slots.length!==bindings.length)return null;
+  const locals=plan.bindings.filter(b=>b.scope==='witness');
+  return locals.length===1?description(plan.tree,locals[0]):null;
+}
+
+export function description(tree,binding){
+  const {slot,sort}=binding;
+  const terms=tree.op==='and'?tree.parts:[tree];
+  const start=terms.findIndex(t=>t.call&&t.slots.includes(slot));
+  if(start<0)return null;
+  const prefix=terms.slice(0,start);
+  if(prefix.some(t=>!t.call)||prefix.length&&binding.scope!=='witness')return null;
+  const subject=terms[start];
+  // A description mentions every visible binding once. The planner
+  // already verified membership in this scope for every argument.
+  if(subject.op!=='call'||subject.slots.includes(null)||
+    new Set(subject.slots).size!==subject.scope.slots.length||
+    subject.slots.length!==subject.scope.slots.length)return null;
   const head=subject.slots.indexOf(slot);
-  if(modifier.op==='compare'&&modifier.left.op==='role'&&modifier.left.slot===slot&&
-     modifier.right.op==='value')return {subject,head,modifier,sort};
-  if(!modifier.call||modifier.op!=='call'||modifier.slots.includes(null)||modifier.slots.filter(i=>i===slot).length!==1)return null;
-  return {subject,head,modifier,sort,dependent:modifier.slots.indexOf(slot)};
+  const modifiers=terms.slice(start+1);
+  const usesOnce=t=>t.call&&t.slots.filter(i=>i===slot).length===1;
+  const qualifies=t=>t.op==='compare'?
+    t.left.op==='role'&&t.left.slot===slot&&t.right.op==='value':
+    t.op==='or'?t.parts.every(usesOnce):usesOnce(t);
+  if(!modifiers.every(qualifies))return null;
+  return {subject,head,modifiers,prefix,slot,sort};
 }
 
 // A linguistic frame may refer to the declared fields by name. Unnamed

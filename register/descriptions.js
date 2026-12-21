@@ -1,0 +1,73 @@
+// Hebrew noun phrases for an existential binding. Head and modifiers
+// come from a checked description in plan.js. No connector is supplied
+// by the noun's vocabulary entry.
+import {form,cue} from './layout.js';
+import {dateLiteral,calendarTests,datePredicate,literal,compare} from './measurements.js';
+
+export function describe(d,{lex,word,role,mark,fill,verb},allowDefinite){
+  const {subject,head,slot,sort,modifiers}=d;
+  const noun=word(subject)?.nominal;
+  if(noun?.slot!==head+1)return null;
+
+  // A phrase such as “towards the recipient” can inherit the entire
+  // argument tuple from a compatible noun. Even the same variables in
+  // a different order would need another construction.
+  function qualifier(x,form){
+    const entry=word(x)?.qualifier;
+    if(!noun.head||entry?.head!==noun.head||entry.form!==form||
+      x.op!=='call'||typeof entry.text!=='string'||!entry.text||
+      x.slots.length!==subject.slots.length||x.slots.some((i,j)=>i!==subject.slots[j])||
+      new Set(subject.args.map(q=>q.sort)).size!==subject.args.length)return null;
+    const atom=mark(x,entry.text,'qualifier');
+    atom.origin.implicit=head;
+    atom.origin.inherited=true;
+    return atom;
+  }
+  function adjunct(x){
+    if(x.op!=='or')return qualifier(x,'phrase');
+    const variants=x.parts.map(t=>qualifier(t,'phrase'));
+    if(variants.includes(null))return null;
+    return form('or',variants.flatMap((a,i)=>i?[cue(' או '),a]:[a]));
+  }
+  function predicate(x){
+    if(!x.call)return null;
+    const dependent=x.slots.indexOf(slot);
+    const action=verb(x,true);
+    if(action?.origin.syntax.subject===dependent)
+      return x.op==='not'?form('not',[action]):action;
+    const relative=word(x)?.[x.op==='not'?'negativeRelative':'relative'];
+    if(relative?.slot===dependent+1&&!x.slots.includes(null))
+      return x.op==='not'?form('not',[mark(x,fill(x,relative.text),'relative')]):
+        mark(x,fill(x,relative.text),'relative');
+    return qualifier(x,'clause');
+  }
+
+  // A standalone noun only asserts existence. A definite subject may
+  // replace an existential in front of a predicate when a total key
+  // proves that there is a unique referent.
+  const extra=modifiers.length?adjunct(modifiers[0]):null;
+  const unique=allowDefinite&&!extra&&modifiers.length&&noun.definite&&lex.unique(subject.call[1],head);
+  const lead=mark(subject,fill(subject,unique?noun.definite:noun.text),'nominal');
+  lead.origin.introduces=head;
+  if(unique)lead.origin.assumption=unique.bound.assumption;
+  if(!modifiers.length)return {content:lead,definite:false};
+  const parts=[lead];
+  if(extra)parts.push(' ',extra);
+  const rest=modifiers.slice(extra?1:0);
+  if(!extra&&rest.length===1&&rest[0].op==='compare'&&lex.calendar(sort)){
+    const test=rest[0],date=dateLiteral(test.right.value);
+    if(!date)return null;
+    parts.push(compare(test,role(slot),literal(test.right,date),unique?datePredicate:calendarTests));
+  }else{
+    for(const [i,t] of rest.entries()){
+      const item=predicate(t);
+      if(!item)return null;
+      if(i)parts.push(cue(' ו'));
+      else parts.push(extra?', ':' ');
+      if(!unique)parts.push('ש');
+      parts.push(item);
+    }
+  }
+  lead.origin.anchor=true;
+  return {content:form('relative',parts),definite:!!unique};
+}

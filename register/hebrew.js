@@ -2,8 +2,9 @@ import {escape as esc, name, clausePlan, relativeSubject} from './structure.js';
 import {occurrence,template,labelled} from './atom.js';
 import {declarations} from './declarations.js';
 import {vocabulary} from './vocabulary.js';
-import {boundedValue,tablePlan,membership} from './plan.js';
-import {dateLiteral, tests, calendarTests, datePredicate, limits, literal, compare, comparison} from './measurements.js';
+import {boundedValue,tablePlan,membership,description} from './plan.js';
+import {describe} from './descriptions.js';
+import {dateLiteral, tests, calendarTests, limits, literal, compare, comparison} from './measurements.js';
 import {inflect,classify,identityWords} from './inflection.js';
 import {form, html, matchesClause, cue} from './layout.js';
 
@@ -30,7 +31,8 @@ export function lexicon(doc,dict={},analyzeKeys) {
     const roster=types.domain(s);
     if(roster&&!roster.includes(value))return null;
     const carrier=types.carrier(s);
-    const entry=named(s)??(carrier!==null&&carrier!==s?named(carrier):null);
+    if(carrier===null)return null;
+    const entry=named(s)??(carrier!==s?named(carrier):null);
     return entry?{...entry,labelled:true}:null;
   };
   const digits=(sort,value)=>dict.groupDigits?.includes(sort)&&/^-?[1-9][0-9]{3,}$/.test(value)?
@@ -100,10 +102,13 @@ export function groundSentences(r,lex,{tables=false}={}) {
   if(values.every(v=>v!==null))return {
     lead:'כל '+name(types[0])+' ברשימה שלהלן',
     items:values.map((v,i)=>{
-      const role=form('role',[],{value:r.roles[0][0]});
+      const [variable,sort]=r.roles[0];
+      const role=form('role',[],{value:variable,slot:0});
       const {term,item}=member(lex,r.roles[0][1],v);
       const args=r.clauses[i].body[1][0]==='role'?[role,term]:[term,role];
-      return form('clause',[form('equal',args,{cell:true,member:item})],{bindings:[]});
+      return form('clause',[form('equal',args,{cell:true,member:item})],{
+        bindings:[{variable,sort,slot:0,scope:'head'}]
+      });
     })
   };
   // Keep the heading's references stable even if only one alternative
@@ -204,7 +209,16 @@ function realize(r,lex,plan,conditionOnly,labelledTypes=new Set(),table=null){
   }
   function mark(x,words,construction){
     const atom=occurrence(x,words,plan,refs);
-    atom.origin.wording=lex.wording(x.call[1],construction);
+    const wording=lex.wording(x.call[1],construction);
+    const embedded=word(x)?.embedded;
+    if(embedded){
+      // Only literal wording can carry these notes. A value filling a
+      // template field must never be mistaken for a fixed phrase.
+      const literals=typeof words==='string'?[words]:words.parts.filter(t=>typeof t==='string');
+      const fixed=embedded.filter(text=>literals.some(t=>t.includes(text)));
+      if(fixed.length)wording.fixed=fixed;
+    }
+    atom.origin.wording=wording;
     return atom;
   }
   const argument=q=>q.op==='role'?refs[q.slot]:
@@ -264,12 +278,15 @@ function realize(r,lex,plan,conditionOnly,labelledTypes=new Set(),table=null){
     const text=lex.term(x.call[1]);
     return mark(x,/(^| )(או|וגם)($| )/.test(text)?'״'+text+'״':text);
   }
+  const language={lex,word,role,mark,fill,verb};
 
   function quantified(x,negative=false,continuation=false){
     const {slot,variable,sort}=x.binding;
     const exists=x.op==='some';
     const bind=parts=>form(x.op,parts,{value:[variable,sort],slot,source:x.source});
     const bound=exists&&!continuation&&boundedValue(x.body,slot);
+    const subject=exists&&!continuation&&description(x.body,x.binding);
+    const relative=subject&&describe(subject,language,false);
     const chain=exists&&x.body.op==='some';
     const [guard,result]=x.body.parts??[];
     const restriction=!exists&&x.body.op==='or'&&x.body.parts.length===2&&
@@ -282,6 +299,8 @@ function realize(r,lex,plan,conditionOnly,labelledTypes=new Set(),table=null){
       // is made that anyone satisfies its antecedent.
       const condition=point({...guard,op:'call',antecedent:true});
       parts.push(name(refs[slot]),', ',form('implies',[cue('אם'),' ',condition,', ',cue('אז'),' ',point(result)]));
+    }else if(relative){
+      parts.push(relative.content);
     }else if(bound){
       const {subject,test}=bound;
       const descriptor=labelled('ל״'+lex.term(subject.call[1])+'״',names(subject),subject.args.length-1);
@@ -387,7 +406,8 @@ function realize(r,lex,plan,conditionOnly,labelledTypes=new Set(),table=null){
     if(x.parts){
       const short=choice(x)??coordinated(x);
       if(short)return short;
-      const bare=y=>y.op==='not'&&!word(y);
+      const bare=y=>y.op==='not'&&y.call&&!word(y)?.verb&&!word(y)?.personNoun&&
+        !word(y)?.negative&&!word(y)?.adjective&&!word(y)?.classNoun;
       if(shared&&x.parts.every(bare)){
         const all=x.op==='and';
         const lead=all?'לא מתקיים אף אחד מאלה':'לפחות אחד מהתנאים הבאים אינו מתקיים';
@@ -469,34 +489,16 @@ function realize(r,lex,plan,conditionOnly,labelledTypes=new Set(),table=null){
       if(tree.args&&!tree.call&&tree.args[0].op==='role'&&tree.args[1].op==='value'&&nounFor(tree.args[0]))
         return wrap(start,identity(tree));
     }
-    const relative=relativeSubject(plan);
+    const d=relativeSubject(plan);
+    const relative=d&&describe(d,language,true);
     if(relative){
-      const {subject,head,modifier,sort,dependent}=relative;
-      const noun=word(subject)?.nominal;
-      if(noun?.slot===head+1){
-        const unique=noun.definite&&lex.unique(subject.call[1],head);
-        const lead=mark(subject,fill(subject,unique?noun.definite:noun.text),'nominal');
-        lead.origin.introduces=head;
-        if(unique)lead.origin.assumption=unique.bound.assumption;
-        const inflected=verb(modifier,true);
-        if(inflected&&inflected.origin.syntax.subject===dependent){
-          return wrap(start,form('relative',unique?[lead,' ',inflected]:[cue('יש'),' ',lead,' ש',inflected]));
-        }
-        const relativeVerb=modifier.call&&word(modifier)?.relative;
-        if(relativeVerb&&relativeVerb.slot===dependent+1){
-          // A definite subject needs an independent verb, not a restrictive relative.
-          const detail=mark(modifier,fill(modifier,relativeVerb.text),'relative');
-          return wrap(start,form('relative',unique?[lead,' ',detail]:[cue('יש'),' ',lead,' ש',detail]));
-        }
-        if(modifier.op==='compare'&&lex.calendar(sort)){
-          const date=dateLiteral(modifier.right.value);
-          if(date){
-            const test=compare(modifier,role(modifier.left.slot),literal(modifier.right,date),
-              unique?datePredicate:calendarTests);
-            return wrap(start,form('relative',unique?[lead,test]:[cue('יש'),' ',lead,test]));
-          }
-        }
-      }
+      const {slot,prefix}=d;
+      const words=relative.definite?[relative.content]:[cue('יש'),' ',relative.content];
+      const statement=form('witness',words,{slot});
+      const text=!prefix.length?statement:prefix.length===1?
+        form('and',[point(prefix[0]),', ',cue('ו'),statement]):
+        groupList('and',intro('and'),[...prefix.map(point),statement]);
+      return {...wrap(start,text),witnessSlot:slot};
     }
     const scope=join(refs.slice(0,r.roles.length).map(name),'ו');
     if(tree.op==='compare'&&!clause.witnesses.length&&plan.bindings.every(b=>b.uses.length))

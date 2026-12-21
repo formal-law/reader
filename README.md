@@ -17,11 +17,13 @@ are used in order, or arguments must stay explicit. An unsupported clause
 returns null before any occurrences are registered. This is a presentation
 analysis of parsed syntax. It does not replace the book type checker.
 
-`relativeSubject(plan)` identifies one local binding shared by a positive
-description and a second predicate or numeric bound. The description must
-account for all heading roles as well. The planner leaves each call intact.
-A language adapter may then realize one noun with a relative clause. It
-cannot use this transformation for a disjunction or for independent witnesses.
+`relativeSubject(plan)` finds a positive description of a local binding.
+It must account for every visible role exactly once. One noun can carry
+several conditions on this same binding. A conjunction may have independent
+calls before this description. Moving the introduction past them is safe
+only if they do not use the binding. The decoder separately checks that
+the spoken scope includes all its uses and never crosses an alternative or
+negation. A single condition can also introduce the witness by itself.
 
 ### What the renderer checks
 
@@ -40,6 +42,8 @@ or adjacent disjunctions, keeping order and multiplicity. It checks nested
 connectives, signs, comparisons, arithmetic operands and local bindings.
 A mismatch selects the explicit printer. A host can give `reading` and
 `alternatives` a fourth callback to make the individual cues inspectable.
+Every link is checked against its intended predicate, arguments and
+lexical environment, even in a sentence with no nested quantifiers.
 
 This checks the sentence structure. It cannot establish the accuracy of a
 word, whether a pronoun sounds ambiguous to a human, or the fidelity of
@@ -294,6 +298,27 @@ position in `origin.introduces`. For a later occurrence in that sentence
 argument `position` introducing argument i. Null entries have no such
 description. The reference uses the actual binding in the sentence.
 Callback keys are local to the rendered document.
+
+### Descriptions of one witness
+
+An optional `head` on a `nominal` selects the noun used to describe
+the witness. For instance a term for a representative can name the file
+explicitly and realize the representative as the noun. A second relation
+can supply a `qualifier` with the same `head` and a `text` such as
+מטעם הרשות. Its `form` is either `phrase` for a following modifier or
+`clause` for a predicate of that noun. The author vouches for grammatical
+compatibility and the meaning of the words. The renderer requires distinct
+sorts and the very same ordered bindings. It may then coordinate alternative
+phrases under the original disjunction and name the participants once.
+The operator has its own link. Each alternative has independent links to
+the noun's argument positions in `origin.describedBy`.
+
+An entry's optional `embedded` list marks words such as the donor in a
+predicate about a transaction. Matching literal fragments are reported in
+`origin.wording.fixed`. A field filled with the same spelling never supplies
+this mark. The list does not add a person to the model or assert that the
+same person must fill any other role. See `node register/check-descriptions.mjs`
+for an independent vocabulary and changes that prohibit sharing.
 
 ### Shared Hebrew terms
 

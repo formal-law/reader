@@ -14,13 +14,13 @@ function bind(entry,fields){
   for(const key of ['pattern','negativePattern']){
     if(entry[key])result[key]=compilePattern(entry[key],fields,entry.columns);
   }
-  for(const key of ['nominal','relative','counted']){
+  for(const key of ['nominal','relative','negativeRelative','counted']){
     const pattern=entry[key];
     if(!pattern)continue;
     const bindSubject=text=>compilePattern(text,fields,pattern.columns??entry.columns,pattern.slot);
     const text=bindSubject(pattern.text);
     result[key]=text&&text.implicit!==undefined?{
-      slot:text.implicit+1,text,definite:pattern.definite&&bindSubject(pattern.definite)
+      slot:text.implicit+1,text,definite:pattern.definite&&bindSubject(pattern.definite),head:pattern.head
     }:null;
   }
   return result;
