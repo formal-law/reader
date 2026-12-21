@@ -16,7 +16,7 @@ export function lexicon(doc,dict={},analyzeKeys) {
   const keys=analyzeKeys?.(doc);
   const types=declarations(doc);
   const symbols=vocabulary(doc,dict,{spell:spaced,types});
-  const sort=s=>Object.hasOwn(dict.sorts??{},s)?dict.sorts[s]:spaced(s);
+  const sort=s=>symbols.sortName(s);
   const noun=(s,text,labelled)=>{
     if(!Object.hasOwn(dict.nouns??{},s))return null;
     const n=dict.nouns[s];

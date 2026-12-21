@@ -347,6 +347,23 @@ forms to be readable.
 
 ### Lexical choices and references
 
+Declare technical prefixes in the book's optional `namespace` array.
+Include the literal separator in each entry, for example `["A_", "B_"]`.
+A name with two matching prefixes keeps its original spelling. Existing
+regular expressions also work. Only declared symbols can be abbreviated.
+The lookup key and the slot order always come from the original tree.
+
+Display names are resolved across the whole edition. Keep the spelling of
+an existing identifier, including an external reference. Give a reviewed
+label precedence over an abbreviation and a single definition precedence
+over unlabelled inputs. For remaining collisions a host may supply
+`qualify(text, section)`. The renderer uses it only for a definition whose
+grounds all identify the same single, known section. If that display name
+is also ambiguous, retain the distinguishing name from the book. The
+wording metadata records the section when it was used. The same collision
+check applies independently to sort aliases. See
+`node register/check-vocabulary.mjs`.
+
 `register/vocabulary.js` indexes entries by predicate and declared field
 sorts. A template may contain named fields such as
 `{sender} שלח ל{recipient}`. It follows those fields even if the declaration
