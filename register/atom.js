@@ -6,7 +6,7 @@ import {argumentOrder} from './plan.js';
 
 export function occurrence(node,wording,plan,references){
   const {call,scope,slots,args}=node;
-  const origin={negative:node.op==='not',slots:slots.map(i=>i===null?null:scope.slots.indexOf(i))};
+  const origin={negative:node.op==='not',identities:slots,slots:slots.map(i=>i===null?null:scope.slots.indexOf(i))};
   if(node.ground!==undefined)origin.appliedGround=node.ground;
   if(node.purpose)origin.purpose=node.purpose;
   if(node.antecedent)origin.antecedent=true;
@@ -14,7 +14,6 @@ export function occurrence(node,wording,plan,references){
     origin.references=slots.map(i=>i===null?null:references[i]);
     origin.scopes=slots.map(i=>i===null?'constant':plan.bindings[i].scope);
     origin.witnesses=origin.scopes.map(k=>k!=='head'&&k!=='constant');
-    origin.identities=slots;
   }
   const fields={value:call[1],call,context:scope.env,origin};
   function argument({position,text}){

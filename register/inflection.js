@@ -45,3 +45,21 @@ export function inflect(entry,fields,nouns,negative,{relative=false}={}) {
   const fixed=complements.filter(x=>typeof x==='string');
   return {parts,syntax:{lemma,word,tense,agreement,subject:head,relative,fixed}};
 }
+
+const copula={m:'הוא',f:'היא',mp:'הם',fp:'הן'};
+const negativeCopula={m:'אינו',f:'אינה',mp:'אינם',fp:'אינן'};
+
+// A category is an assertion about an existing subject. Distinguish
+// noun predicates (the body is a bank) from adjectives (it is public).
+// On coordination, a positive copula may serve another positive noun.
+// A negative copula is always expressed at the predicate it negates.
+export function classify(entry,noun,negative,{implicit=false,repeat=false}={}){
+  if(!noun||!Object.hasOwn(copula,noun.agreement))return null;
+  const {category,adjective}=entry;
+  if(!!category===!!adjective)return null;
+  const head=noun.agreement;
+  const verb=negative?negativeCopula[head]:category&&!repeat?copula[head]:null;
+  const word=(verb?verb+' ':'')+(category||adjective);
+  return {parts:[{position:0,text:implicit?'':mention(noun,'',false)},word],
+    syntax:{form:'class',agreement:head,subject:0,word},implicit:implicit?0:undefined};
+}

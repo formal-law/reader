@@ -26,14 +26,14 @@ function bind(entry,fields){
   return result;
 }
 
-export function vocabulary(doc,dict,{spell,defaults}){
+export function vocabulary(doc,dict,{spell}){
   const lookup=new Map(),words=new Map(),labels=new Map(),seen=new Map();
   const frame=r=>own(dict.frames,signature(r));
   for(const r of [...doc.inputs,...doc.relations]){
     lookup.set(r.name,r);
     const raw=own(frame(r)?.words,r.name);
-    const choice=raw?bind(raw,r.roles):defaults?.(r);
-    if(choice)words.set(r.name,{...choice,source:raw?(raw.source??'vocabulary'):'grammar'});
+    const choice=raw&&bind(raw,r.roles);
+    if(choice)words.set(r.name,{...choice,source:raw.source??'vocabulary'});
     const short=dict.namespace?r.name.replace(dict.namespace,''):r.name;
     const label=choice?.label||spell(short||r.name);
     labels.set(r.name,label);
@@ -49,4 +49,28 @@ export function vocabulary(doc,dict,{spell,defaults}){
     return {kind:'identifier',source:'structure'};
   }
   return {term,frame,word:k=>words.get(k),wording,lookup:k=>lookup.get(k)};
+}
+
+// Vocabulary sources are layered by the host. A new sense replaces the
+// entire earlier one. Inheriting its verb or subject by accident could
+// give a book-specific noun the argument order of an unrelated use.
+export function composeVocabulary(...layers){
+  const frames={},sorts={},nouns={},values={};
+  const options={};
+  for(const [source,layer] of layers){
+    const {frames:groups,sorts:aliases,nouns:lexemes,values:names,...rest}=layer;
+    Object.assign(options,rest);
+    if(rest.namespace)options.namespaceSource=source;
+    Object.assign(sorts,aliases);
+    Object.assign(nouns,lexemes);
+    for(const [sort,entries] of Object.entries(names??{}))
+      values[sort]={...own(values,sort),...entries};
+    for(const [signature,entry] of Object.entries(groups??{})){
+      const base=own(frames,signature);
+      const words={...base?.words};
+      for(const [id,word] of Object.entries(entry.words??{}))words[id]={...word,source};
+      frames[signature]={...base,...entry,words};
+    }
+  }
+  return {...options,frames,sorts,nouns,values};
 }

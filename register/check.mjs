@@ -1,3 +1,4 @@
+import {hebrewTerms} from './hebrew-terms.js';
 import assert from 'node:assert/strict';
 import {lexicon, reading, alternatives} from './hebrew.js';
 
@@ -53,11 +54,12 @@ for(const indices of [[0,2],[2,0]]){
 const person={name:'שוטר',roles:[roles[0]]}, asset={name:'רשומה',roles:[roles[1]]};
 const one=['call','שוטר',[['role','פ']]], two=['call','רשומה',[['role','ד']]];
 const relation=withBody(['and',['not',one],two]);
-const vocabulary=lexicon({inputs:[person,asset],relations:[relation]});
+const vocabulary=lexicon({inputs:[person,asset],relations:[relation]},hebrewTerms);
 const origins=[];
 const mixed=reading(relation,vocabulary,(_,__,origin)=>origins.push(origin));
 assert(strip(mixed).includes('האדם אינו שוטר'));
-assert.deepEqual(origins.map(({wording,...fields})=>fields),[{negative:true,slots:[0],mentions:['האדם']},{negative:false,slots:[1]}]);
+assert.deepEqual(origins.map(({negative,slots})=>[negative,slots]),[[true,[0]],[false,[1]]]);
+assert.deepEqual(origins[0].mentions,['האדם']);
 assert.deepEqual(origins.map(o=>o.wording.kind),['class','identifier']);
 assert.equal(print(withBody(['call','רשומה',[['role','פ']]]),vocabulary),null);
 
@@ -67,7 +69,7 @@ const relationOf=name=>['call',name,[['role','פ']]];
 const a=relationOf('מבצע'), b=['not',relationOf('סוהר')], c=['not',relationOf('חייל')];
 const classified={...withBody(['and',a,['and',b,c]]),roles:role};
 const dictionary=lexicon({inputs:verbs,relations:[classified]}, {frames:{
-  אדם:{words:{מבצע:{personVerb:'מבצע את הפעולה'}}}
+  אדם:{words:{מבצע:{personVerb:'מבצע את הפעולה'},סוהר:{personNoun:'סוהר'},חייל:{personNoun:'חייל'}}}
 }});
 assert(print(classified,dictionary).includes('למעט'));
 const different={...withBody(['and',a,['or',b,c]]),roles:role};

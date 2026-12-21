@@ -294,3 +294,21 @@ position in `origin.introduces`. For a later occurrence in that sentence
 argument `position` introducing argument i. Null entries have no such
 description. The reference uses the actual binding in the sentence.
 Callback keys are local to the rendered document.
+
+### Shared Hebrew terms
+
+A host can use `composeVocabulary(['shared',hebrewTerms],['book',local])`
+with the optional vocabulary in `register/hebrew-terms.js`. The shared
+terms apply to the listed spellings and signatures only. The host chooses
+whether those conventions fit the book. A local entry replaces the entire
+sense of that predicate. The other entries remain available.
+
+A unary predicate may name a `category` or an `adjective`. The grammar
+supplies the subject, pronoun or negation according to its noun class.
+For example, the same framework renders החברה אינה ממשלתית and
+האדם הוא עובד מדינה. A short conjunction or disjunction can share its
+grammatical subject when every position refers to that one binding. Each
+negative predicate retains its own negation. Merely taking an argument
+of type person does not make a rule a definition of a kind of person.
+Run `node register/check-classes.mjs` for mixed signs, repeated sorts,
+changes of subject and local vocabulary overrides.
