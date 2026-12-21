@@ -4,7 +4,7 @@
 const lexemes=names=>names.trim().split(/\s+/u);
 function classes(nouns,adjectives=''){
   const words={};
-  for(const id of lexemes(nouns))words[id]={category:id.replaceAll('_',' ')};
+  for(const id of lexemes(nouns))words[id]={classNoun:id.replaceAll('_',' ')};
   if(adjectives)for(const id of lexemes(adjectives))words[id]={adjective:id.replaceAll('_',' ')};
   return {words};
 }
@@ -22,6 +22,8 @@ export const hebrewTerms={
   nouns:{
     אדם:'m',נכס:'m',מסמך:'m',מקום:'m',פריט:'m',רישיון:'m',צו:'m',הליך:'m',צד:'m',שטר:'m',
     בקשה:'f',הצהרה:'f',ישיבה:'f',פעולה:'f',בדיקה:'f',הודעה:'f',רשות:'f',תקנה:'f',
+    יום:'m',שנה:'f',חודש:'m',מועד:'m',תאריך:'m',זמן:'m',שעה:'f',סעיף:'m',פרק:'m',
+    תפקיד:'m',עניין:'m',נושא:'m',מסלול:'m',אופן:'m',מקור:'m',הוראה:'f',יעד:'m',חיקוק:'m',
     חשבון:'m',רכב:'m',חברה:'f',גוף:'m',גורם:'m',תאגיד:'m',אדם_פרטי:'m',הסכם:'m',
     הצעה:'f',תעודה:'f',תביעה:'f',מועצה:'f',מוסד:'m',חוזה:'m',עסקה:'f',תיק:'m',
     ועדה:{agreement:'f',afterPrefix:'וועדה'}

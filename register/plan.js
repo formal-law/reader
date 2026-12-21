@@ -1,6 +1,6 @@
 // Build a clause plan before making any lexical choices. The source nodes
 // remain available for inspection. A slot belongs to this clause alone.
-export function clausePlan(rule,lookup) {
+export function clausePlan(rule,lookup,comparable=(a,b)=>a===b) {
   if(rule.coverage||rule.clauses.length!==1)return null;
   const clause=rule.clauses[0], env=clause.witnesses.length?rule.roles.concat(clause.witnesses):rule.roles;
   const bindings=env.map(([variable,sort],slot)=>({
@@ -110,7 +110,7 @@ export function clausePlan(rule,lookup) {
     if(call[0]==='equal'){
       ordered=false;
       const left=argument(call[1],scope),right=argument(call[2],scope);
-      if(!left||!right||!left.sort&&!right.sort||left.sort&&right.sort&&left.sort!==right.sort)return null;
+      if(!left||!right||!left.sort&&!right.sort||left.sort&&right.sort&&!comparable(left.sort,right.sort))return null;
       left.sort??=right.sort;
       right.sort??=left.sort;
       return {op,args:[left,right],slots:[left.slot,right.slot],source};
@@ -206,4 +206,23 @@ export function tablePlan(plans){
        p.env[slot][0]!==first.env[slot][0]||p.env[slot][1]!==first.env[slot][1]))return null;
   }
   return {columns};
+}
+
+// A list of allowed values is a disjunction of equalities. A list of
+// exclusions is a conjunction of inequalities. Never merge different
+// variables, even if their sorts, labels or candidate values coincide.
+export function membership(tree){
+  if(!tree.parts)return null;
+  const exclude=tree.op==='and';
+  if(!exclude&&tree.op!=='or')return null;
+  const rows=[];
+  for(const item of tree.parts){
+    if(item.op!==(exclude?'not':'equal')||item.call||!item.args)return null;
+    const [a,b]=item.args;
+    const left=a.op==='role';
+    const role=left?a:b,value=left?b:a;
+    if(role.op!=='role'||value.op!=='value'||rows.length&&role.slot!==rows[0].role.slot)return null;
+    rows.push({role,value,left});
+  }
+  return {exclude,rows};
 }

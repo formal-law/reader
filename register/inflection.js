@@ -49,17 +49,26 @@ export function inflect(entry,fields,nouns,negative,{relative=false}={}) {
 const copula={m:'הוא',f:'היא',mp:'הם',fp:'הן'};
 const negativeCopula={m:'אינו',f:'אינה',mp:'אינם',fp:'אינן'};
 
-// A category is an assertion about an existing subject. Distinguish
+// A classification is an assertion about an existing subject. Distinguish
 // noun predicates (the body is a bank) from adjectives (it is public).
 // On coordination, a positive copula may serve another positive noun.
 // A negative copula is always expressed at the predicate it negates.
 export function classify(entry,noun,negative,{implicit=false,repeat=false}={}){
   if(!noun||!Object.hasOwn(copula,noun.agreement))return null;
-  const {category,adjective}=entry;
-  if(!!category===!!adjective)return null;
+  const {classNoun,adjective}=entry;
+  if(!!classNoun===!!adjective)return null;
   const head=noun.agreement;
-  const verb=negative?negativeCopula[head]:category&&!repeat?copula[head]:null;
-  const word=(verb?verb+' ':'')+(category||adjective);
+  const verb=negative?negativeCopula[head]:classNoun&&!repeat?copula[head]:null;
+  const word=(verb?verb+' ':'')+(classNoun||adjective);
   return {parts:[{position:0,text:implicit?'':mention(noun,'',false)},word],
     syntax:{form:'class',agreement:head,subject:0,word},implicit:implicit?0:undefined};
+}
+
+// A typed identity test may use a nominal sentence. With no agreement
+// information use the neutral expression “the value of …”.
+export function identityWords(noun,negative){
+  if(!noun||!Object.hasOwn(copula,noun.agreement))return null;
+  const {agreement}=noun;
+  return {subject:mention(noun,'',false),verb:(negative?negativeCopula:copula)[agreement],
+    one:agreement==='f'?'אחת':'אחד'};
 }

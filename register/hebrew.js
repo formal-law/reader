@@ -1,9 +1,10 @@
 import {escape as esc, name, clausePlan, relativeSubject} from './structure.js';
 import {occurrence,template,labelled} from './atom.js';
+import {declarations} from './declarations.js';
 import {vocabulary} from './vocabulary.js';
-import {boundedValue,tablePlan} from './plan.js';
+import {boundedValue,tablePlan,membership} from './plan.js';
 import {dateLiteral, tests, calendarTests, datePredicate, limits, literal, compare, comparison} from './measurements.js';
-import {inflect,classify} from './inflection.js';
+import {inflect,classify,identityWords} from './inflection.js';
 import {form, html, matchesClause, cue} from './layout.js';
 
 const spaced = s => s.replaceAll('_',' ').replace(/([א-ת])([0-9]{4})(?![0-9])/gu,'$1 $2');
@@ -12,7 +13,8 @@ const spaced = s => s.replaceAll('_',' ').replace(/([א-ת])([0-9]{4})(?![0-9])/
 // name which collides with another symbol keeps its identifying prefix.
 export function lexicon(doc,dict={},analyzeKeys) {
   const keys=analyzeKeys?.(doc);
-  const symbols=vocabulary(doc,dict,{spell:spaced});
+  const types=declarations(doc);
+  const symbols=vocabulary(doc,dict,{spell:spaced,types});
   const sort=s=>Object.hasOwn(dict.sorts??{},s)?dict.sorts[s]:spaced(s);
   const noun=(s,text,labelled)=>{
     if(!Object.hasOwn(dict.nouns??{},s))return null;
@@ -23,14 +25,19 @@ export function lexicon(doc,dict={},analyzeKeys) {
   // Proper names belong to a particular sort. A literal with no entry
   // retains its spelling and cannot license grammatical agreement.
   const proper=(s,value)=>{
-    if(!Object.hasOwn(dict.values??{},s)||!Object.hasOwn(dict.values[s],value))return null;
-    return {...dict.values[s][value],labelled:true};
+    const named=sort=>Object.hasOwn(dict.values??{},sort)&&Object.hasOwn(dict.values[sort],value)?
+      dict.values[sort][value]:null;
+    const roster=types.domain(s);
+    if(roster&&!roster.includes(value))return null;
+    const carrier=types.carrier(s);
+    const entry=named(s)??(carrier!==null&&carrier!==s?named(carrier):null);
+    return entry?{...entry,labelled:true}:null;
   };
   const digits=(sort,value)=>dict.groupDigits?.includes(sort)&&/^-?[1-9][0-9]{3,}$/.test(value)?
     value.replace(/\B(?=(?:[0-9]{3})+(?![0-9]))/g,','):value;
   const calendar=s=>dict.calendar?.includes(s)===true;
   const unique=(id,slot)=>keys?.forRelation(id).find(f=>f.value===slot&&f.total);
-  return {...symbols,sort,noun,proper,digits,calendar,unique};
+  return {...symbols,types,sort,noun,proper,digits,calendar,unique};
 }
 
 // Only negate a finite verb directly when its scope is unambiguous.
@@ -50,7 +57,7 @@ function sequence(items,conjunction,separator=', ') {
   return items.flatMap((item,i)=>i?[i===items.length-1?conjunction:separator,item]:[item]);
 }
 
-function group(kind, lead, items) {
+function groupList(kind, lead, items) {
   return form(kind,[cue(lead),':',...list(items)]);
 }
 
@@ -65,6 +72,18 @@ export function reading(r,lex,register,annotate) {
 
 function reference(type,v,labelled){
   return labelled?type+' '+v.replaceAll('_',' ')+(/^[א-ת]$/.test(v)?'׳':''):type;
+}
+
+// A lexical name describes a constant of one sort. Keep its original
+// spelling accessible even for an enumeration or an omitted subject.
+function member(lex,sort,value,{quote=false}={}){
+  const proper=lex.proper(sort,value);
+  const raw=value.replaceAll('_',' ');
+  const text=proper?.text??(quote?'״'+raw+'״':raw);
+  const title='<bdi class="constant" title="'+esc(value)+'">'+esc(text)+'</bdi>';
+  const item={sort,value};
+  if(proper)item.wording={text,source:proper.source??'vocabulary'};
+  return {term:form('value',[title],{value}),item};
 }
 
 // The caller retains the label and position of each ground. No partial
@@ -82,14 +101,14 @@ export function groundSentences(r,lex,{tables=false}={}) {
     lead:'כל '+name(types[0])+' ברשימה שלהלן',
     items:values.map((v,i)=>{
       const role=form('role',[],{value:r.roles[0][0]});
-      const entry=form('value',['<bdi class="constant" title="'+esc(v)+'">'+esc(v.replaceAll('_',' '))+'</bdi>'],{value:v});
-      const args=r.clauses[i].body[1][0]==='role'?[role,entry]:[entry,role];
-      return form('clause',[form('equal',args)],{bindings:[]});
+      const {term,item}=member(lex,r.roles[0][1],v);
+      const args=r.clauses[i].body[1][0]==='role'?[role,term]:[term,role];
+      return form('clause',[form('equal',args,{cell:true,member:item})],{bindings:[]});
     })
   };
   // Keep the heading's references stable even if only one alternative
   // introduces a local of the same sort.
-  const plans=r.clauses.map(c=>clausePlan({...r,clauses:[c]},lex.lookup));
+  const plans=r.clauses.map(c=>clausePlan({...r,clauses:[c]},lex.lookup,lex.types.comparable));
   if(plans.some(p=>!p))return null;
   const labelled=new Set(types.filter(t=>types.indexOf(t)!==types.lastIndexOf(t)));
   for(const p of plans)for(const b of p.bindings.slice(r.roles.length)){
@@ -142,7 +161,7 @@ export function definition(r,lex,register,annotate,options){
     if(r.coverage[0]!=='call')return null;
     const guard={body:r.coverage,witnesses:[]};
     const local={...head,clauses:[guard]};
-    const plan=clausePlan(local,lex.lookup);
+    const plan=clausePlan(local,lex.lookup,lex.types.comparable);
     if(!plan)return null;
     coverage=realize(local,lex,{...plan,frame:'explicit'},true);
     if(!coverage||!matchesClause(coverage,guard))return null;
@@ -158,7 +177,7 @@ export function definition(r,lex,register,annotate,options){
 }
 
 export function sentence(r,lex,conditionOnly=false) {
-  const plan=clausePlan(r,lex.lookup);
+  const plan=clausePlan(r,lex.lookup,lex.types.comparable);
   return plan&&realize(r,lex,plan,conditionOnly);
 }
 
@@ -196,7 +215,7 @@ function realize(r,lex,plan,conditionOnly,labelledTypes=new Set(),table=null){
     lex.noun(q.sort,refs[q.slot],refs[q.slot]!==types[q.slot]);
   function classification(x,options){
     const entry=x.call&&x.args.length===1&&word(x);
-    if(!entry?.category&&!entry?.adjective)return null;
+    if(!entry?.classNoun&&!entry?.adjective)return null;
     const words=classify(entry,nounFor(x.args[0]),x.op==='not',options);
     return words?mark(x,words,'class'):null;
   }
@@ -208,12 +227,12 @@ function realize(r,lex,plan,conditionOnly,labelledTypes=new Set(),table=null){
     const [first]=x.parts;
     const subject=first.slots?.[0];
     if(subject==null||x.parts.length>3||x.parts.some(t=>!t.call||t.args.length!==1||
-       t.slots[0]!==subject||!word(t)?.category&&!word(t)?.adjective))return null;
+       t.slots[0]!==subject||!word(t)?.classNoun&&!word(t)?.adjective))return null;
     const joiner=x.op==='and'?' ו':' או ';
     const pieces=[];
     for(const [i,t] of x.parts.entries()){
       const previous=x.parts[i-1];
-      const repeat=!!(i&&t.op==='call'&&previous.op==='call'&&word(previous).category);
+      const repeat=!!(i&&t.op==='call'&&previous.op==='call'&&word(previous).classNoun);
       const atom=classification(t,{implicit:i>0,repeat});
       if(!atom)return null;
       if(i===0)atom.origin.introduces=0;
@@ -311,6 +330,44 @@ function realize(r,lex,plan,conditionOnly,labelledTypes=new Set(),table=null){
     return form('across',[cue(lead),sources,reports,' מתקיים התנאי הבא:',...list([body])],{value:x.all});
   }
 
+  function choice(x){
+    const group=membership(x);
+    if(!group)return null;
+    const {exclude,rows}=group;
+    const first=rows[0].role;
+    const words=identityWords(nounFor(first),exclude);
+    const subject=words?.subject??'הערך של '+refs[first.slot];
+    const verb=words?.verb??(exclude?'אינו':'הוא');
+    const items=rows.map(({role:ref,value,left})=>{
+      const {term,item}=member(lex,value.sort,value.value,{quote:true});
+      const variable=role(ref.slot);
+      const test=form('equal',left?[variable,term]:[term,variable]);
+      const cell=exclude?form('not',[test]):test;
+      return {...cell,cell:true,member:item};
+    });
+    if(!exclude&&items.length<=3)
+      return form('or',[esc(subject+' '+verb)+' ',...sequence(items,cue(' או '))]);
+    const lead=esc(subject+' '+verb+' '+(words?.one??'אחד')+' מאלה');
+    return groupList(x.op,lead,items);
+  }
+  function identity(x){
+    const neg=x.op==='not';
+    const [left,right]=x.args;
+    const names=x.args.map(argument);
+    const constant=x.args.find(q=>q.op==='value');
+    const fixed=constant&&member(lex,constant.sort,constant.value,{quote:true});
+    const words=fixed&&left.op==='role'&&identityWords(nounFor(left),neg);
+    const side=(q,i)=>q.op==='role'?role(q.slot,name(names[i])):fixed.term;
+    if(words){
+      const text=[role(left.slot,name(words.subject)),' '+esc(words.verb)+' ',fixed.term];
+      const test=form('equal',text);
+      return {...(neg?form('not',[test]):test),cell:true,member:fixed.item};
+    }
+    const both=form('equal',[side(left,0),' לבין ',side(right,1)],{member:fixed?.item});
+    if(neg)return form('not',[cue('אין זהות בין '),both]);
+    both.parts.unshift(cue('יש זהות בין '));
+    return both;
+  }
   function point(x){
     if(x.op==='across')return across(x);
     if(x.op==='applies')return form('applies',[
@@ -328,24 +385,24 @@ function realize(r,lex,plan,conditionOnly,labelledTypes=new Set(),table=null){
     }
     if(x.op==='compare')return comparison(x,refs,lex,aggregate);
     if(x.parts){
-      const short=coordinated(x);
+      const short=choice(x)??coordinated(x);
       if(short)return short;
       const bare=y=>y.op==='not'&&!word(y);
       if(shared&&x.parts.every(bare)){
         const all=x.op==='and';
         const lead=all?'לא מתקיים אף אחד מאלה':'לפחות אחד מהתנאים הבאים אינו מתקיים';
-        return group(all?'none':'notAll',lead,x.parts.map(condition));
+        return groupList(all?'none':'notAll',lead,x.parts.map(condition));
       }
       if(shared&&x===tree&&x.op==='and'){
         const cut=x.parts.findIndex(bare);
         if(cut>0&&!x.parts.slice(0,cut).some(y=>y.parts)&&cut<=x.parts.length-2&&x.parts.slice(cut).every(bare)){
-          const required=cut===1?point(x.parts[0]):group('and',intro('and'),
+          const required=cut===1?point(x.parts[0]):groupList('and',intro('and'),
             x.parts.slice(0,cut).map(y=>point(y)));
           const lead='ובלבד שלא יתקיים אף אחד מאלה';
           return form('except',[required,cut===1?', ':' ',cue(lead),':',...list(x.parts.slice(cut).map(condition))]);
         }
       }
-      return group(x.op,intro(x.op),x.parts.map(y=>point(y)));
+      return groupList(x.op,intro(x.op),x.parts.map(y=>point(y)));
     }
     const inflected=finite(x);
     if(inflected)return inflected;
@@ -355,15 +412,7 @@ function realize(r,lex,plan,conditionOnly,labelledTypes=new Set(),table=null){
     }
     if(!shared&&x.slots.length){
       const args=names(x);
-      if(!x.call){
-        const neg=x.op==='not';
-        const side=(q,i)=>q.op==='role'?role(q.slot,name(args[i])):
-          literal(q,'<bdi class="constant" title="'+esc(q.value)+'">'+esc(args[i])+'</bdi>');
-        const both=form('equal',[side(x.args[0],0),' לבין ',side(x.args[1],1)]);
-        if(neg)return form('not',[cue('אין זהות בין '),both]);
-        both.parts.unshift(cue('יש זהות בין '));
-        return both;
-      }
+      if(!x.call)return identity(x);
       if(x.slots.includes(null))return premise(x,explicit(x),'',cue(' אינו מתקיים'));
       if(args.length===1&&word(x)?.personNoun){
         const subject=args[0]==='אדם'?'האדם':args[0];
@@ -400,11 +449,26 @@ function realize(r,lex,plan,conditionOnly,labelledTypes=new Set(),table=null){
         {value:t.test,cell:true});
     });
     const rest=tree.parts.slice(columns).map(y=>point(y));
-    if(rest.length)cells.push(rest.length===1?rest[0]:group('and',intro('and'),rest));
+    if(rest.length)cells.push(rest.length===1?rest[0]:groupList('and',intro('and'),rest));
     return wrap(form('and',cells));
   }
   if(bound){
     const start=conditionOnly?'':'אם ';
+    if(!clause.witnesses.length&&r.roles.length===1){
+      if(tree.op==='equal'&&tree.args.some(a=>a.op==='value')){
+        const constant=tree.args.find(a=>a.op==='value');
+        if(lex.proper(constant.sort,constant.value)){
+          const {term,item}=member(lex,constant.sort,constant.value);
+          const variable=role(0);
+          return wrap(form('equal',tree.args[0]===constant?[term,variable]:[variable,term],
+            {cell:true,member:item}));
+        }
+      }
+      const values=choice(tree);
+      if(values)return wrap(start,values);
+      if(tree.args&&!tree.call&&tree.args[0].op==='role'&&tree.args[1].op==='value'&&nounFor(tree.args[0]))
+        return wrap(start,identity(tree));
+    }
     const relative=relativeSubject(plan);
     if(relative){
       const {subject,head,modifier,sort,dependent}=relative;
@@ -461,7 +525,7 @@ function realize(r,lex,plan,conditionOnly,labelledTypes=new Set(),table=null){
     const scope=forms.scope?', '+esc(forms.scope)+',':'';
     if(forms.subject&&tree.op==='or'&&tree.parts.every(phrase)){
       const pronoun=forms.gender==='f'?'בה':'בו';
-      return wrap(esc(forms.subject)+' ש',group('or','מתקיים '+pronoun+scope+' לפחות אחד מאלה',tree.parts.map(y=>point(y))));
+      return wrap(esc(forms.subject)+' ש',groupList('or','מתקיים '+pronoun+scope+' לפחות אחד מאלה',tree.parts.map(y=>point(y))));
     }
     if((noun||forms.subject)&&!scope&&rest.length&&rest.every((x,i)=>phrase(x)||(i===rest.length-1&&i>0&&x.op==='or'&&x.parts.every(phrase)))){
       const modifiers=sequence(rest.map(y=>point(y)),cue(' ו'),cue(' ו'));
@@ -479,7 +543,7 @@ function realize(r,lex,plan,conditionOnly,labelledTypes=new Set(),table=null){
     const quantifier=tree.op==='or'?'לפחות אחד מאלה':'כל אלה';
     const verb=tree.op==='or'?'מתקיים':'מתקיימים';
     const pronoun=forms.gender==='f'?'לגביה':'לגביו';
-    return wrap(name(subject)+' ש',group(tree.op,verb+' '+pronoun+', ביחס ל'+about+', '+quantifier,
+    return wrap(name(subject)+' ש',groupList(tree.op,verb+' '+pronoun+', ביחס ל'+about+', '+quantifier,
       tree.parts.map(y=>point(y))));
   }
   return wrap('לעניין '+scope+', אם ',point(tree));

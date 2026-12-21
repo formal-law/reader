@@ -26,13 +26,14 @@ function bind(entry,fields){
   return result;
 }
 
-export function vocabulary(doc,dict,{spell}){
+export function vocabulary(doc,dict,{spell,types}){
   const lookup=new Map(),words=new Map(),labels=new Map(),seen=new Map();
   const frame=r=>own(dict.frames,signature(r));
   for(const r of [...doc.inputs,...doc.relations]){
     lookup.set(r.name,r);
     const raw=own(frame(r)?.words,r.name);
-    const choice=raw&&bind(raw,r.roles);
+    const allowed=raw?.requiresCategory===undefined||types.category(r.name)===raw.requiresCategory;
+    const choice=raw&&allowed&&bind(raw,r.roles);
     if(choice)words.set(r.name,{...choice,source:raw.source??'vocabulary'});
     const short=dict.namespace?r.name.replace(dict.namespace,''):r.name;
     const label=choice?.label||spell(short||r.name);
@@ -63,8 +64,11 @@ export function composeVocabulary(...layers){
     if(rest.namespace)options.namespaceSource=source;
     Object.assign(sorts,aliases);
     Object.assign(nouns,lexemes);
-    for(const [sort,entries] of Object.entries(names??{}))
-      values[sort]={...own(values,sort),...entries};
+    for(const [sort,entries] of Object.entries(names??{})){
+      const scoped={...own(values,sort)};
+      for(const [id,entry] of Object.entries(entries))scoped[id]={...entry,source};
+      values[sort]=scoped;
+    }
     for(const [signature,entry] of Object.entries(groups??{})){
       const base=own(frames,signature);
       const words={...base?.words};

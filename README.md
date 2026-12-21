@@ -303,7 +303,7 @@ terms apply to the listed spellings and signatures only. The host chooses
 whether those conventions fit the book. A local entry replaces the entire
 sense of that predicate. The other entries remain available.
 
-A unary predicate may name a `category` or an `adjective`. The grammar
+A unary predicate may name a `classNoun` or an `adjective`. The grammar
 supplies the subject, pronoun or negation according to its noun class.
 For example, the same framework renders החברה אינה ממשלתית and
 האדם הוא עובד מדינה. A short conjunction or disjunction can share its
@@ -323,3 +323,26 @@ quantifier through the operator callback's `piece.source`.
 For the explicit printer an optional third argument, `binderKey(node)`,
 can supply an integer `data-binder` key for an individual binder.
 Keep these keys local to the appropriate clause and edition.
+
+### Declared types and named values
+
+The optional `types` index in `hereby.structure/1` supplies explicit
+rosters, role carriers, kinds, units, axes and relation categories.
+`register/declarations.js` keeps an unavailable domain distinct from
+an empty roster. The reader can use a common carrier for identity
+tests and the name of a fixed individual. Argument matching still
+checks each declared role in order. Conflicting declarations disable
+shortcuts that rely on them. The syntax check alone cannot validate
+a book or establish its legal effect.
+
+An entry may specify `requiresCategory`. For example an event phrasing
+can require the explicit category `Event`. If it is absent or different,
+the reader leaves that phrasing out. This category is independent of
+the grammatical `classNoun`, `adjective` and `verb` entries.
+
+The operator callback exposes `member.sort` and `member.value` for
+an identity test with a fixed value, including one member of a list.
+A typed name also carries the vocabulary source in `member.wording`.
+The reader can list alternatives for one variable or exclude a list of
+values for it. Each member expands to its own test with its original
+operand order and sign. Run `node register/check-declarations.mjs`.
