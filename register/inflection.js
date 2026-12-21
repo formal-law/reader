@@ -6,7 +6,7 @@ import {conjugate} from './verbs.js';
 // A variable label such as "אדם א׳" already identifies its referent.
 const same={m:'אותו', f:'אותה', mp:'אותם', fp:'אותן'};
 const prefixes=['ב','כ','ל'];
-const govern=new Set(['','את','על','אל','עם','מאת','של','בידי','מ',...prefixes]);
+const govern=new Set(['','את','על','אל','עם','מאת','של','בידי','בשל','מ',...prefixes]);
 function mention(noun,prep,again) {
   const {agreement,labelled,text}=noun;
   if(!govern.has(prep))return null;
@@ -31,7 +31,7 @@ export function fieldForm(noun,request,introducing=false){
 
 // Resolve the argument contract before selecting a verb. A fixed piece
 // belongs to the predicate. It can never fill an argument position.
-export function inflect(entry,fields,nouns,negative,{relative=false}={}) {
+export function inflect(entry,fields,nouns,negative,{relative=false,implicit=false}={}) {
   const {lemma,tense,subject,complements=[],columns}=entry;
   const objects=complements.filter(x=>typeof x!=='string');
   const order=argumentOrder(fields,[subject,...objects.map(x=>x[1])],columns);
@@ -40,7 +40,7 @@ export function inflect(entry,fields,nouns,negative,{relative=false}={}) {
   const agreement=nouns[head].agreement;
   const word=conjugate(lemma,tense,agreement,negative);
   if(!word)return null;
-  const parts=[{position:head,text:relative?'':mention(nouns[head],'',false)},word];
+  const parts=[{position:head,text:relative||implicit?'':mention(nouns[head],'',false)},word];
   let i=1;
   for(const spec of complements){
     if(typeof spec==='string'){
@@ -53,7 +53,8 @@ export function inflect(entry,fields,nouns,negative,{relative=false}={}) {
     parts.push({position,text});
   }
   const fixed=complements.filter(x=>typeof x==='string');
-  return {parts,syntax:{lemma,word,tense,agreement,subject:head,relative,fixed}};
+  return {parts,syntax:{lemma,word,tense,agreement,subject:head,relative,fixed},
+    implicit:implicit?head:undefined};
 }
 
 const copula={m:'הוא',f:'היא',mp:'הם',fp:'הן'};
@@ -67,11 +68,14 @@ export function classify(entry,noun,negative,{implicit=false,repeat=false}={}){
   if(!noun||!Object.hasOwn(copula,noun.agreement))return null;
   const {classNoun,adjective}=entry;
   if(!!classNoun===!!adjective)return null;
+  const complement=classNoun||adjective;
+  if(typeof complement!=='string'||!complement.trim())return null;
   const head=noun.agreement;
   const verb=negative?negativeCopula[head]:classNoun&&!repeat?copula[head]:null;
-  const word=(verb?verb+' ':'')+(classNoun||adjective);
+  const word=(verb?verb+' ':'')+complement;
   return {parts:[{position:0,text:implicit?'':mention(noun,'',false)},word],
-    syntax:{form:'class',agreement:head,subject:0,word},implicit:implicit?0:undefined};
+    syntax:{form:'class',complement:classNoun?'noun':'adjective',agreement:head,subject:0,word},
+    implicit:implicit?0:undefined};
 }
 
 // A typed identity test may use a nominal sentence. With no agreement

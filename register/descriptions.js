@@ -50,7 +50,7 @@ export function describe(d,{lex,word,role,mark,fill,verb},allowDefinite){
   function predicate(x){
     if(!x.call)return null;
     const dependent=x.slots.indexOf(slot);
-    const action=verb(x,true);
+    const action=verb(x,{relative:true});
     if(action?.origin.syntax.subject===dependent)
       return x.op==='not'?form('not',[action]):action;
     const relative=word(x)?.[x.op==='not'?'negativeRelative':'relative'];

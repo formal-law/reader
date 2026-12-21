@@ -83,10 +83,12 @@ function fieldName(text,i){
   return '<span data-heading-field="'+i+'">'+name(text)+'</span>';
 }
 
+const wordingText=parts=>parts.map(p=>typeof p==='string'?p:p.text??p.parts.join('')).join(' ');
+
 // A final modifier or an internal connective could take the "if" of
 // the outer sentence. Keep such claims separate.
 function simple(parts){
-  const text=parts.map(p=>typeof p==='string'?p:p.text??p.parts.join('')).join(' ');
+  const text=wordingText(parts);
   return !/[,:;()]/u.test(text)&&!/(^|\s)(או|וגם|וכן|אם|אלא|למעט|ובלבד)(\s|$)/u.test(text);
 }
 
@@ -278,35 +280,42 @@ function realize(r,lex,plan,{conditionOnly=false,labelledTypes=new Set(),table=n
     const entry=x.call&&x.args.length===1&&word(x);
     if(!entry?.classNoun&&!entry?.adjective)return null;
     const words=classify(entry,nounFor(x.args[0]),x.op==='not',options);
-    return words?mark(x,words,'class'):null;
+    return words&&simple(words.parts)?mark(x,words,'class'):null;
   }
   const signed=(x,atom)=>x.op==='not'?form('not',[atom]):atom;
-  // Coordinate short predicates only about one and the same binding.
-  // Distinct bindings of one sort, and two calls about a constant, do
-  // not license omission of an argument.
+  // Keep a single subject visible in a short series of classifications
+  // or verbs. The lexicon can put that subject in different fields.
   function coordinated(x){
-    const [first]=x.parts;
-    const subject=first.slots?.[0];
-    if(subject==null||x.parts.length>3||x.parts.some(t=>!t.call||t.args.length!==1||
-       t.slots[0]!==subject||!word(t)?.classNoun&&!word(t)?.adjective))return null;
+    if(x.parts.length>3||x.parts.some(t=>!t.call))return null;
+    const verbs=!!word(x.parts[0])?.verb;
     const joiner=x.op==='and'?' ו':' או ';
     const pieces=[];
+    let subject,width=0;
     for(const [i,t] of x.parts.entries()){
       const previous=x.parts[i-1];
-      const repeat=!!(i&&t.op==='call'&&previous.op==='call'&&word(previous).classNoun);
-      const atom=classification(t,{implicit:i>0,repeat});
-      if(!atom)return null;
-      if(i===0)atom.origin.introduces=0;
+      const repeat=!!(!verbs&&i&&t.op==='call'&&previous.op==='call'&&word(previous)?.classNoun);
+      const atom=verbs?verb(t,{implicit:i>0}):classification(t,{implicit:i>0,repeat});
+      if(!atom||!simple(atom.parts))return null;
+      const position=atom.origin.syntax.subject;
+      const slot=t.slots[position];
+      if(slot==null||i>0&&slot!==subject)return null;
+      // An intervening participant of the same type can compete for
+      // the missing subject. State both calls in full in that case.
+      if(t.args.some((q,j)=>j!==position&&lex.types.comparable(q.sort,t.args[position].sort)))return null;
+      subject=slot;
+      width+=wordingText(atom.parts).length;
+      if(width>110)return null;
+      if(i===0)atom.origin.introduces=position;
       else pieces.push(cue(joiner));
       pieces.push(signed(t,atom));
     }
-    return form(x.op,pieces);
+    return form(x.op,pieces,{sharedSubject:subject});
   }
-  function verb(x,relative=false){
+  function verb(x,options){
     const entry=x.call&&word(x)?.verb;
     if(!entry)return null;
     const nouns=x.args.map(nounFor);
-    const words=inflect(entry,lex.lookup(x.call[1]).roles,nouns,x.op==='not',{relative});
+    const words=inflect(entry,lex.lookup(x.call[1]).roles,nouns,x.op==='not',options);
     return words&&mark(x,words,'verb');
   }
   function finite(x){
@@ -360,7 +369,7 @@ function realize(r,lex,plan,{conditionOnly=false,labelledTypes=new Set(),table=n
     const atoms=x.parts.map(point);
     if(atoms.some(a=>!a.realized||!['class','verb','pattern'].includes(a.origin.wording.kind)||
       !simple(a.parts)))return null;
-    const size=atoms.flatMap(a=>a.parts).map(p=>typeof p==='string'?p:p.parts.join('')).join(' ').length;
+    const size=wordingText(atoms.flatMap(a=>a.parts)).length;
     return size<=110?form(x.op,[atoms[0],cue(x.op==='or'?' או ':' וכן '),atoms[1]]):null;
   }
   function condition(x){

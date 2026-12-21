@@ -1,6 +1,6 @@
 # Hereby reader
 
-Run `python3 -B pack_reader.py reader.pyz` to package the offline renderer, then `python3 -B reader.pyz publication.json --out index.html`. Run `python3 -B publish_book.py BOOK --law PATH --out publication.json` to export a book with Hereby. The bundled runtime and renderer come from Hereby revision `cf41fbb`.
+Run `python3 -B pack_reader.py reader.pyz` to package the offline renderer, then `python3 -B reader.pyz publication.json --out index.html`. Run `python3 -B publish_book.py BOOK --law PATH --out publication.json` to export a book with Hereby. The bundled runtime and renderer match Hereby revision `f89dd06`.
 
 ## Rule fragments
 
@@ -471,6 +471,23 @@ negative predicate retains its own negation. Merely taking an argument
 of type person does not make a rule a definition of a kind of person.
 Run `node register/check-classes.mjs` for mixed signs, repeated sorts,
 changes of subject and local vocabulary overrides.
+
+Two or three short verb phrases can also share a subject. For example,
+in הוועדה חתמה על המסמך ולא אישרה את המסמך the committee signs but
+does not approve. The two declarations can put the committee in different
+fields. Each verb selects its own field. The clause must bind both to
+the same variable. A competing participant on the same carrier keeps
+both subjects explicit. The reader never infers that a second action was
+performed by the first actor from the wording alone.
+
+The layout records the shared slot, the visible introduction and each
+omitted field. The decoder compares the printed field spans with the
+corresponding mentions and checks that each omitted subject refers to
+that introduction inside the same conjunction or disjunction. The
+inspector can follow `origin.describedBy` back to the first call.
+The link ends with the group, even when a later condition uses the same
+variable. Run `node register/check-verbs.mjs` for field reversals, both
+connectives and all four sign combinations.
 
 ### Linking separate choices
 

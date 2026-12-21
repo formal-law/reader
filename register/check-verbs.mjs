@@ -96,6 +96,39 @@ const hostile={...accepted,complements:['<img>', ['את',2]]};
 assert(render(rule(meeting,approval),vocabulary(meeting,hostile)).includes('&lt;img&gt;'));
 console.log('Positional conventions, explicit fallbacks, agreement and escaping passed.');
 
+// One committee signs and approves the same document. Approval names
+// the committee last. A different committee must be spoken again.
+const decisions=lexicon({relations:[],inputs:[
+  {name:'signed',roles:meeting},{name:'approved',roles:meeting.toReversed()}
+]},{sorts:names,nouns,frames:{
+  'Council,File':{words:{signed:{verb:{lemma:'חתם',tense:'past',subject:'c',complements:[['על','d']]}}}},
+  'File,Council':{words:{approved:{verb:{...accepted,subject:'c',complements:[['את','d']]}}}}
+}});
+const signed=['call','signed',[['role','c'],['role','d']]];
+const decision=(v='c')=>['call','approved',[['role','d'],['role',v]]];
+const negative=q=>['not',q];
+for(const op of ['and','or'])for(const first of [signed,negative(signed)])
+  for(const second of [decision(),negative(decision())]){
+    const r=rule(meeting,[op,first,second]),sites=[];
+    const prefix=first[0]==='not'?'לא ':'',suffix=second[0]==='not'?'לא ':'';
+    const content=reading(r,decisions,(_,env,origin)=>sites.push(origin)-1);
+    assert.equal(strip(content),'לעניין ועדה ומסמך, אם הוועדה '+prefix+'חתמה על המסמך'+
+      (op==='and'?' ו':' או ')+suffix+'אישרה את המסמך');
+    assert.deepEqual(sites.map(s=>s.syntax.subject),[0,1]);
+    assert.deepEqual(sites[1].describedBy,[null,{key:0,position:0}]);
+    assert.deepEqual(sites[1].mentions,['את המסמך','']);
+    assert.equal(sites[1].implicit,1);
+    assert(matchesClause(sentence(r,decisions),r.clauses[0]));
+  }
+const other=rule([...meeting,['z','Council']],['and',signed,decision('z')]);
+const alternatives=[];
+const both=strip(render(other,decisions,alternatives));
+assert(both.includes('ועדה c חתמה')&&both.includes('ועדה z אישרה'));
+assert(!alternatives[1].describedBy);
+const repeat=rule(heading,['and',sent,sent]);
+assert.equal(strip(render(repeat)).split('אדם א׳ מסר').length,3);
+console.log('Shared verb subjects, reversed fields, rival subjects and independent negations passed.');
+
 // A named institution is a real argument, even when the heading omits it.
 // A literal embedded in the verb frame cannot acquire this provenance.
 const agency=[['item','Item'],['sender','Person'],['recipient','Authority']];

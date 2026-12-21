@@ -1,3 +1,5 @@
+import {escape as esc} from './structure.js';
+
 // The sentence is a tree of connective choices interleaved with literal
 // wording. Source formulas are inputs, never a substitute for the choices
 // made in the sentence. Leaves are calls, references and literal values.
@@ -77,9 +79,8 @@ function declarations(node){
 export function html(phrase, register, annotate) {
   // The callback's keys belong to this rendering alone. Share a
   // description by binding identity within this ground, never by name.
-  const descriptions=new Map();
   const anchors=new WeakMap();
-  function emit(piece,parent,outer=[],anchor) {
+  function emit(piece,parent,outer=[],anchor,descriptions) {
     if(typeof piece==='string')return piece;
     if(piece.indicator!==undefined){
       const compare=parent.kind==='compare'?' data-comparison="'+
@@ -91,12 +92,12 @@ export function html(phrase, register, annotate) {
     if(piece.kind==='call'){
       const {identities,introduces}=piece.origin;
       const describedBy=piece.origin.inherited?identities.map((_,position)=>({key:anchor,position})):
-        identities?.map(slot=>descriptions.get(slot)??null);
+        identities?.map(slot=>descriptions?.get(slot)??null);
       const origin=describedBy?.some(Boolean)?{...piece.origin,describedBy}:piece.origin;
       const key=register(piece.call,piece.context,origin);
       if(piece.origin.anchor)anchors.set(piece,key);
       if(introduces!==undefined&&identities?.[introduces]!=null)
-        descriptions.set(identities[introduces],{key,position:introduces});
+        descriptions?.set(identities[introduces],{key,position:introduces});
       const content=piece.realized?piece.parts.map(part=>{
         if(typeof part==='string')return part;
         const text=emit(part,piece);
@@ -106,8 +107,11 @@ export function html(phrase, register, annotate) {
     }
     const locals=declarations(piece);
     const inner=locals.length?outer.concat(locals):outer;
+    // The spoken subject belongs to this description or coordination.
+    // Later branches can use the same binding without referring back to it.
+    if(piece.kind==='relative'||piece.sharedSubject!==undefined)descriptions=new Map(descriptions);
     const content=piece.parts.map(part=>{
-      const text=emit(part,piece,part.indicator===undefined?inner:outer,anchor);
+      const text=emit(part,piece,part.indicator===undefined?inner:outer,anchor,descriptions);
       if(part.origin?.anchor)anchor=anchors.get(part);
       return text;
     }).join('');
@@ -144,14 +148,39 @@ function traced(node,visible,bindings){
     context[i][0]===bindings[slot].variable&&context[i][1]===bindings[slot].sort))return false;
   const args=node.parts.filter(p=>p.kind);
   if(node.call?.[0]!=='call'||node.call[1]!==node.value||node.call[2]?.length!==args.length)return false;
+  if(node.realized&&origin.mentions?.length!==args.length)return false;
+  const {syntax}=origin;
+  if(syntax&&(!node.realized||!syntax.word||!node.parts.includes(esc(syntax.word))||
+     !args.some(x=>x.position===syntax.subject)))return false;
   return args.length===origin.identities?.length&&args.length===origin.slots?.length&&
     args.every((p,i)=>{
       const slot=p.kind==='role'?p.slot:null;
       const position=node.realized?p.position:i;
       const source=node.call[2][position];
+      if(node.realized){
+        const text=origin.mentions[position];
+        const hidden=origin.implicit===position||!!origin.syntax?.relative&&origin.syntax.subject===position;
+        if(typeof text!=='string'||p.parts.length!==1||p.parts[0]!==esc(text)||
+           (text==='')!==hidden||hidden&&slot===null)return false;
+      }
       return source?.[0]===p.kind&&source[1]===p.value&&origin.identities[position]===slot&&
         origin.slots[position]===(slot===null?null:visible.indexOf(slot));
     });
+}
+
+// A coordinated predicate may borrow precisely the subject spoken in
+// the first conjunct or alternative. The field number need not agree.
+function subjectMatches(origin,shared,anchor){
+  const {syntax,implicit,introduces,identities,mentions}=origin;
+  if(syntax?.relative||origin.wording?.kind==='relative'){
+    const position=syntax?.relative?syntax.subject:implicit;
+    return !shared&&anchor&&identities[position]!=null&&identities[position]===anchor.identities[anchor.introduces];
+  }
+  if(!shared)return !syntax||(implicit===undefined&&introduces===undefined);
+  const position=syntax?.subject;
+  if(position===undefined||identities[position]!==shared.slot)return false;
+  return shared.first?introduces===position&&implicit===undefined&&!!mentions?.[position]:
+    introduces===undefined&&implicit===position&&mentions?.[position]==='';
 }
 
 // Identically spelled variables in sibling scopes are distinct. Formula
@@ -165,7 +194,8 @@ function scoped(phrase){
   // Its syntactic scope in the book still covers the entire clause. Check
   // that the shorter spoken scope actually includes all of its uses.
   let introduced=false;
-  function visit(node,visible,inside=false,positive=true,anchor){
+  function visit(node,visible,inside=false,positive=true,anchor,shared){
+    if(shared&&node.kind!=='call'&&node.kind!=='not')return false;
     if(node.kind==='role'){
       return (inside||node.slot!==witnessSlot)&&visible.includes(node.slot)&&
         bindings[node.slot]?.variable===node.value;
@@ -176,6 +206,7 @@ function scoped(phrase){
     }
     if(node.kind==='call'){
       if(!traced(node,visible,bindings))return false;
+      if(!subjectMatches(node.origin,shared,anchor))return false;
       if(node.origin.inherited&&(!anchor||node.origin.implicit!==anchor.introduces||
         !sameExpression(node.origin.identities,anchor.identities)))return false;
     }
@@ -188,8 +219,14 @@ function scoped(phrase){
       visible=visible.concat(slot);
     }
     const conjunct=positive&&(node.kind==='clause'||node.kind==='and');
+    const slot=node.sharedSubject;
+    if(slot!==undefined&&(!['and','or'].includes(node.kind)||!visible.includes(slot)))return false;
+    let first=true;
     for(const part of node.parts){
-      if(part.kind&&!visit(part,visible,inside,conjunct,anchor))return false;
+      if(!part.kind)continue;
+      const borrow=slot!==undefined?{slot,first}:node.kind==='not'?shared:undefined;
+      if(!visit(part,visible,inside,conjunct,anchor,borrow))return false;
+      first=false;
       if(part.origin?.anchor){
         if(node.kind!=='relative'||part.origin.introduces===undefined)return false;
         anchor=part.origin;
