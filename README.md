@@ -312,3 +312,14 @@ negative predicate retains its own negation. Merely taking an argument
 of type person does not make a rule a definition of a kind of person.
 Run `node register/check-classes.mjs` for mixed signs, repeated sorts,
 changes of subject and local vocabulary overrides.
+
+### Linking separate choices
+
+The visible variables of a condition determine when repeated type
+names need distinguishing labels. Two disjoint scopes can each introduce
+“a person”. The two slots remain distinct even if the author uses the
+same variable name twice. A host can find the original node of a
+quantifier through the operator callback's `piece.source`.
+For the explicit printer an optional third argument, `binderKey(node)`,
+can supply an integer `data-binder` key for an individual binder.
+Keep these keys local to the appropriate clause and edition.

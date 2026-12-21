@@ -166,10 +166,14 @@ function realize(r,lex,plan,conditionOnly,labelledTypes=new Set(),table=null){
   const {tree,env,clause,bindings}=plan;
   const shared=plan.frame==='shared', bound=plan.frame==='explicit';
   const types=bindings.map(b=>lex.sort(b.sort));
-  const refs=bindings.map(({variable:v},i)=>{
-    const type=types[i];
-    return reference(type,v,labelledTypes.has(type)||types.indexOf(type)!==types.lastIndexOf(type));
-  });
+  // Disjoint existential scopes can reuse a spelling. Only simultaneous
+  // choices need labels. Reuse never supplies a shared binding.
+  const separate=new Set();
+  for(const b of bindings)for(const i of b.outer??bindings.slice(0,b.slot).map(t=>t.slot)){
+    if(types[i]===types[b.slot]){separate.add(i);separate.add(b.slot)}
+  }
+  const refs=bindings.map(({variable:v},i)=>reference(types[i],v,
+    labelledTypes.has(types[i])||separate.has(i)));
   // Two disjoint scopes can bind the same spelling independently.
   if(new Set(refs.slice(0,env.length)).size!==env.length||
      bindings.some(b=>b.outer?.some(i=>refs[i]===refs[b.slot])))return null;
@@ -245,7 +249,7 @@ function realize(r,lex,plan,conditionOnly,labelledTypes=new Set(),table=null){
   function quantified(x,negative=false,continuation=false){
     const {slot,variable,sort}=x.binding;
     const exists=x.op==='some';
-    const bind=parts=>form(x.op,parts,{value:[variable,sort],slot});
+    const bind=parts=>form(x.op,parts,{value:[variable,sort],slot,source:x.source});
     const bound=exists&&!continuation&&boundedValue(x.body,slot);
     const chain=exists&&x.body.op==='some';
     const [guard,result]=x.body.parts??[];

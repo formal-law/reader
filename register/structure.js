@@ -6,11 +6,15 @@ export const name = s => '<bdi>'+escape(s.replaceAll('_',' '))+'</bdi>';
 export const bind = ([x,s]) => name(s)+(x?' <bdi class="variable">'+escape(x)+'</bdi>':'');
 export const bindings = xs => xs.map(bind).join(', ');
 
-export function printer(words, register) {
+export function printer(words, register, binderKey) {
   function expr(node, context, parent='') {
     const [kind,a,b,c,d] = node;
     const inner = n => expr(n,context,kind);
-    const op = k => '<strong>'+escape(words[k])+'</strong>';
+    const op = k => {
+      const key=k===kind&&['some','every','count','sum'].includes(kind)?binderKey?.(node):null;
+      const mark=Number.isSafeInteger(key)?' data-binder="'+key+'"':'';
+      return '<strong'+mark+'>'+escape(words[k])+'</strong>';
+    };
     const scope = n => '('+inner(n)+')';
     const bound = (vars, body) => '('+expr(body,context.concat(vars))+')';
     switch(kind) {
