@@ -222,6 +222,14 @@ same argument even when they print the arguments in different orders.
 In a shortened phrase an argument can be implicit. In that case link
 the whole occurrence and select the position in its explanation.
 
+When only a subset of a heading with distinct sorts is used in a call,
+the Hebrew adapter can list them after לגבי. Each visible noun belongs
+to that call, with its own argument index. The adapter uses a definite
+article only with a known noun form for an already bound participant.
+The construction supplies no agent or direction. Calls involving a
+constant, a local witness or a repeated sort keep their ordered list
+unless another checked lexical construction applies.
+
 A proper name needs a sort and a value in the host vocabulary. For
 example `values:{Authority:{Police:{text:'משטרת ישראל',agreement:'f'}}}`
 allows the authority to be realized in a verb frame. A fixed destination

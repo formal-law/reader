@@ -228,6 +228,19 @@ function realize(r,lex,plan,conditionOnly,labelledTypes=new Set(),table=null){
   const explicit=x=>labelled('״'+lex.term(x.call[1])+'״',names(x));
   const nounFor=q=>q.op==='value'?lex.proper(q.sort,q.value):
     lex.noun(q.sort,refs[q.slot],refs[q.slot]!==types[q.slot]);
+  // An ordered subset has no repeated sorts or constants. Name the
+  // actual participants without assigning a grammatical agent to any
+  // of them. The words belong to the call even without a lexical entry.
+  function about(x){
+    const lead=x===tree||x.op==='not'?'מתקיים התנאי ':'';
+    const parts=[lead+'״'+lex.term(x.call[1])+'״ לגבי '];
+    for(const [i,q] of x.args.entries()){
+      if(i)parts.push(i===x.args.length-1?' ו':', ');
+      const text=identityWords(nounFor(q))?.subject??argument(q);
+      parts.push({position:i,text});
+    }
+    return premise(x,{parts,separator:''},cue('לא '));
+  }
   function classification(x,options){
     const entry=x.call&&x.args.length===1&&word(x);
     if(!entry?.classNoun&&!entry?.adjective)return null;
@@ -471,13 +484,8 @@ function realize(r,lex,plan,conditionOnly,labelledTypes=new Set(),table=null){
       }
       const pattern=word(x)?.[x.op==='not'?'negativePattern':'pattern'];
       if(pattern)return premise(x,fill(x,pattern),'','','pattern');
-      const label='״'+lex.term(x.call[1])+'״';
       if(bound)return premise(x,explicit(x),'',cue(' אינו מתקיים'));
-      const atom=mark(x,label);
-      const about=' לגבי '+join(args.map(name),'ו');
-      if(x.op==='not')return form('not',[atom,cue(' אינו חל'),about]);
-      atom.after=' חל'+about;
-      return atom;
+      return about(x);
     }
     if(phrase(x))return premise(x,phrase(x),'','','phrase');
     if(word(x)?.personNoun)return premise(x,(x.op==='not'?'אינו ':'הוא ')+word(x).personNoun,'','','class');

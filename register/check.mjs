@@ -60,8 +60,30 @@ const mixed=reading(relation,vocabulary,(_,__,origin)=>origins.push(origin));
 assert(strip(mixed).includes('האדם אינו שוטר'));
 assert.deepEqual(origins.map(({negative,slots})=>[negative,slots]),[[true,[0]],[false,[1]]]);
 assert.deepEqual(origins[0].mentions,['האדם']);
+assert.deepEqual(origins[1].mentions,['דירה']);
+assert(mixed.includes('לגבי <span data-argument="0">דירה</span></a>'));
 assert.deepEqual(origins.map(o=>o.wording.kind),['class','identifier']);
 assert.equal(print(withBody(['call','רשומה',[['role','פ']]]),vocabulary),null);
+
+// The head has three fields. Its test mentions only the first
+// and third. Each word belongs to its position within the call, even
+// when the literal name contains an operator or markup.
+{
+  const roles=[['x','אדם'],['y','רשות'],['z','ועדה']];
+  const site=['call','הודעה_או_<דיון>',[['role','x'],['role','z']]];
+  const doc={inputs:[{name:site[1],roles:[roles[0],roles[2]]}],relations:[]};
+  const rule={name:'review',roles,clauses:[{body:['not',site],witnesses:[]}]};
+  const trace=[],ops=[];
+  const result=reading(rule,lexicon(doc,hebrewTerms),(node,env,o)=>trace.push(o),
+    piece=>ops.push(piece.kind));
+  assert(strip(result).includes('לא מתקיים התנאי ״הודעה או &lt;דיון&gt;״ לגבי האדם והוועדה'));
+  assert.deepEqual(ops,['not']);
+  assert.deepEqual(trace[0].slots,[0,2]);
+  assert.deepEqual(trace[0].mentions,['האדם','הוועדה']);
+  assert(result.includes('<span data-argument="1">הוועדה</span></a>'));
+  const raw=reading(rule,lexicon(doc),()=>0);
+  assert(strip(raw).includes('לגבי אדם וועדה'));
+}
 
 const role=[roles[0]];
 const verbs=['מבצע','סוהר','חייל'].map(name=>({name,roles:role}));

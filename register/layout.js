@@ -102,7 +102,7 @@ export function html(phrase, register, annotate) {
         const text=emit(part,piece);
         return text?'<span data-argument="'+part.position+'">'+text+'</span>':'';
       }).filter(Boolean).join(piece.separator):piece.text;
-      return '<a class="predicate" data-call="'+key+'" href="#call-'+key+'">'+content+'</a>'+(piece.after||'');
+      return '<a class="predicate" data-call="'+key+'" href="#call-'+key+'">'+content+'</a>';
     }
     const locals=declarations(piece);
     const inner=locals.length?outer.concat(locals):outer;
