@@ -21,7 +21,7 @@ export function literal(x,text){
 }
 export function compare(x,left,right,words,space=' '){
   const operator=words[x.test];
-  return form('compare',[left,space,cue(operator),right],{value:x.test});
+  return form('compare',[left,space,cue(operator),right],{value:x.test,source:x.source});
 }
 
 const quantityLimits={'<':'פחות מ־','≤':'לכל היותר ','=':'בדיוק ','≥':'לפחות ','>':'יותר מ־'};
@@ -56,7 +56,7 @@ export function comparison(x,refs,lex,aggregate){
       cue('ביחידות של'),' ',name(lex.sort(q.sort))],{value:[q.value,q.sort]});
     if(q.op==='role')return form('role',[name(refs[q.slot])],{slot:q.slot,value:q.source[1]});
     if(q.op==='value')return literal(q,'<bdi dir="ltr">'+esc(q.value)+'</bdi>');
-    return form(q.op,['(',quantity(q.left),' ',cue(operations[q.op]),' ',quantity(q.right),')']);
+    return form(q.op,['(',quantity(q.left),' ',cue(operations[q.op]),' ',quantity(q.right),')'],{source:q.source});
   }
   if(left.op==='role'&&right.op==='value'&&lex.calendar(left.sort)){
     const date=dateLiteral(right.value);

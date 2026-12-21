@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import {lexicon,sentence,reading} from './hebrew.js';
 import {matchesClause,meaning} from './layout.js';
+import {printer} from './structure.js';
 
 const role=x=>['role',x], value=x=>['value',String(x)];
 const call=(p,...args)=>['call',p,args.map(role)];
@@ -54,6 +55,30 @@ const nested=checked(book(compare(['sum',[line],cash,['and',sum[3],
   compare(['count',...account,call('active','a')],value(1))]],value(0))));
 assert.deepEqual(nested.calls.at(-1).env,[line,cash,account]);
 assert.deepEqual(nested.signals.find(x=>x.kind==='count').outer,[line,cash]);
+// Sibling binders have separate nodes even for two identical amounts.
+// In a compact phrase and the explicit printer each operator still
+// points to its own occurrence, including both nested multiplications.
+{
+  const amount=()=>compare(['mul',role('v'),value(2)],value(7));
+  const left=amount(),right=amount();
+  const body=['and',['some',...cash,left],['some',...cash,right]];
+  const explicit=[],projected=[];
+  const raw=printer({some:'some',where:'in',mul:'*','≥':'>=',and:'and'},null,null,(node,ctx)=>{
+    assert.deepEqual(ctx,[cash]);
+    return explicit.push(node);
+  })(body,[]);
+  reading(book(body),lex,()=>1,piece=>{
+    if(piece.kind==='compare'||piece.kind==='mul'){
+      assert.deepEqual(meaning(piece),piece.source);
+      projected.push(piece.source);
+    }
+  });
+  assert.equal(raw.split('data-logic=').length-1,4);
+  for(const trace of [explicit,projected]){
+    assert.equal(trace.length,4);
+    [left[2],left,right[2],right].forEach((node,i)=>assert.equal(trace[i],node));
+  }
+}
 assert(!checked(book(compare(['sum',[],cash,call('amount','v')],value(12)))).text.includes('צירוף'));
 for(const malformed of [
   ['sum',[line,line],cash,sum[3]],['sum',[line],line,sum[3]],

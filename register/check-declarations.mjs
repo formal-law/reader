@@ -73,6 +73,14 @@ assert.equal(list(variable).text,'עדה');
 assert.equal(list(names).text,'אם המקבל הוא עדה או ״Bo״');
 assert.deepEqual(list(names).items,[['equal','Ada'],['equal','Bo']]);
 assert.deepEqual(list(deny).items,[['not','Ada'],['not','Bo']]);
+for(const body of [names,deny]){
+  const trace=[];
+  definition(rule(body,[pair[1]]),lex(types),()=>1,piece=>{
+    if(piece.member)trace.push(piece.source);
+  });
+  assert.equal(trace[0],body[1]);
+  assert.equal(trace[1],body[2]);
+}
 assert(list(deny).text.includes('המקבל אינו אחד מאלה'));
 assert(list(['and',variable,other]).text.includes('מתקיימים כל אלה'));
 assert(list(['or',['not',variable],['not',other]]).text.includes('לפחות אחד מאלה'));

@@ -107,7 +107,7 @@ export function groundSentences(r,lex,{tables=false}={}) {
       const role=form('role',[],{value:variable,slot:0});
       const {term,item}=member(lex,r.roles[0][1],v);
       const args=r.clauses[i].body[1][0]==='role'?[role,term]:[term,role];
-      return form('clause',[form('equal',args,{cell:true,member:item})],{
+      return form('clause',[form('equal',args,{cell:true,member:item,source:r.clauses[i].body})],{
         bindings:[{variable,sort,slot:0,scope:'head'}]
       });
     })
@@ -401,12 +401,12 @@ function realize(r,lex,plan,conditionOnly,labelledTypes=new Set(),table=null){
     const words=identityWords(nounFor(first),exclude);
     const subject=words?.subject??'הערך של '+refs[first.slot];
     const verb=words?.verb??(exclude?'אינו':'הוא');
-    const items=rows.map(({role:ref,value,left})=>{
+    const items=rows.map(({role:ref,value,left},i)=>{
       const {term,item}=member(lex,value.sort,value.value,{quote:true});
       const variable=role(ref.slot);
       const test=form('equal',left?[variable,term]:[term,variable]);
       const cell=exclude?form('not',[test]):test;
-      return {...cell,cell:true,member:item};
+      return {...cell,cell:true,member:item,source:x.parts[i].source};
     });
     if(!exclude&&items.length<=3)
       return form('or',[esc(subject+' '+verb)+' ',...sequence(items,cue(' או '))]);
@@ -424,10 +424,10 @@ function realize(r,lex,plan,conditionOnly,labelledTypes=new Set(),table=null){
     if(words){
       const text=[role(left.slot,name(words.subject)),' '+esc(words.verb)+' ',fixed.term];
       const test=form('equal',text);
-      return {...(neg?form('not',[test]):test),cell:true,member:fixed.item};
+      return {...(neg?form('not',[test]):test),cell:true,member:fixed.item,source:x.source};
     }
-    const both=form('equal',[side(left,0),' לבין ',side(right,1)],{member:fixed?.item});
-    if(neg)return form('not',[cue('אין זהות בין '),both]);
+    const both=form('equal',[side(left,0),' לבין ',side(right,1)],{member:fixed?.item,source:neg?x.source[1]:x.source});
+    if(neg)return form('not',[cue('אין זהות בין '),both],{source:x.source});
     both.parts.unshift(cue('יש זהות בין '));
     return both;
   }
@@ -505,7 +505,7 @@ function realize(r,lex,plan,conditionOnly,labelledTypes=new Set(),table=null){
       const date=lex.calendar(sort)&&dateLiteral(value);
       const number='<bdi dir="ltr" title="'+esc(value)+'">'+esc(lex.digits(sort,value))+'</bdi>';
       return form('compare',[role(slot),literal(t.right,date||number)],
-        {value:t.test,cell:true});
+        {value:t.test,cell:true,source:t.source});
     });
     const rest=tree.parts.slice(columns).map(y=>point(y));
     if(rest.length)cells.push(rest.length===1?rest[0]:groupList('and',intro('and'),rest));
@@ -520,7 +520,7 @@ function realize(r,lex,plan,conditionOnly,labelledTypes=new Set(),table=null){
           const {term,item}=member(lex,constant.sort,constant.value);
           const variable=role(0);
           return wrap(form('equal',tree.args[0]===constant?[term,variable]:[variable,term],
-            {cell:true,member:item}));
+            {cell:true,member:item,source:tree.source}));
         }
       }
       const values=choice(tree);

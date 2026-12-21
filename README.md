@@ -230,6 +230,16 @@ The construction supplies no agent or direction. Calls involving a
 constant, a local witness or a repeated sort keep their ordered list
 unless another checked lexical construction applies.
 
+An operator callback receives `piece.source` for a comparison, arithmetic
+operation or identity test, including an identity printed as one name in
+a list. A negative identity can point to the whole negation. Its inner
+equality holds the two operands. A host can pass a fourth argument
+`operatorKey(node, context)` to the explicit printer. Returning an integer
+marks that operator with a keyboard-accessible `data-logic` key. Both
+callbacks point into the parsed syntax even if two tests have identical
+operands and spelling. The decoder still rebuilds the expression from
+the sentence and checks it independently of these links.
+
 A proper name needs a sort and a value in the host vocabulary. For
 example `values:{Authority:{Police:{text:'משטרת ישראל',agreement:'f'}}}`
 allows the authority to be realized in a verb frame. A fixed destination
