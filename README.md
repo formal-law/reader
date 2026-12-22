@@ -1,6 +1,6 @@
 # Hereby reader
 
-Run `python3 -B pack_reader.py reader.pyz` to package the offline renderer, then `python3 -B reader.pyz publication.json --out index.html`. Run `python3 -B publish_book.py BOOK --law PATH --out publication.json` to export a book with Hereby. The bundled runtime and renderer match Hereby revision `d92d833`.
+Run `python3 -B pack_reader.py reader.pyz` to package the offline renderer, then `python3 -B reader.pyz publication.json --out index.html`. Run `python3 -B publish_book.py BOOK --law PATH --out publication.json` to export a book with Hereby. The bundled runtime and renderer match Hereby revision `2466c2a`.
 
 In the collection, repeat `ask` in a book link to compare answers. For
 example, `#inspection?ask=grant(port)&ask=rebate(port)` shows which
@@ -383,7 +383,7 @@ role and can show the result in signature order.
 Section locations are separate from this grammar. A publication can
 attach one source paragraph to several grounds, or provide several
 passages for a heading. Select a number in **Explain** to read its
-source. The [publisher guide](https://github.com/elazarg/hereby/blob/d92d833/views/interface.md)
+source. The [publisher guide](https://github.com/elazarg/hereby/blob/2466c2a/views/interface.md)
 describes the citation and vocabulary fields.
 
 ### Lexical choices and references
