@@ -1,6 +1,6 @@
 # Hereby reader
 
-Run `python3 -B pack_reader.py reader.pyz` to package the offline renderer, then `python3 -B reader.pyz publication.json --out index.html`. Run `python3 -B publish_book.py BOOK --law PATH --out publication.json` to export a book with Hereby. The bundled runtime and renderer match Hereby revision `3f29c97`.
+Run `python3 -B pack_reader.py reader.pyz` to package the offline renderer, then `python3 -B reader.pyz publication.json --out index.html`. Run `python3 -B publish_book.py BOOK --law PATH --out publication.json` to export a book with Hereby. The bundled runtime and renderer match Hereby revision `d92d833`.
 
 In the collection, repeat `ask` in a book link to compare answers. For
 example, `#inspection?ask=grant(port)&ask=rebate(port)` shows which
@@ -372,6 +372,19 @@ the surface forms. When a positive condition binds a role to a name,
 including the heading. The comparison also checks the occurrence links
 after these transformations. A fragment does not need these additional
 forms to be readable.
+
+An edition can introduce a [witness](introductions.mjs) in a phrase
+or in a verb. A verb needs a declared actor and event. Later descriptions
+and a pair of alternative directions must refer to the same event.
+In a [table of cases](classification.mjs) the value of a field can supply
+the caption. The reader checks each assignment against the corresponding
+role and can show the result in signature order.
+
+Section locations are separate from this grammar. A publication can
+attach one source paragraph to several grounds, or provide several
+passages for a heading. Select a number in **Explain** to read its
+source. The [publisher guide](https://github.com/elazarg/hereby/blob/d92d833/views/interface.md)
+describes the citation and vocabulary fields.
 
 ### Lexical choices and references
 
