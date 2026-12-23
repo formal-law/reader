@@ -383,7 +383,7 @@ role and can show the result in signature order.
 Section locations are separate from this grammar. A publication can
 attach one source paragraph to several grounds, or provide several
 passages for a heading. Select a number in **Explain** to read its
-source. The [publisher guide](https://github.com/elazarg/hereby/blob/2466c2a/views/interface.md)
+source. The [publisher guide](https://github.com/formal-law/hereby/blob/2466c2a/views/interface.md)
 describes the citation and vocabulary fields.
 
 ### Lexical choices and references
