@@ -36,3 +36,25 @@ assert(!render(elapsed('many')).includes('חלפו'));
 assert(!render(elapsed('3'),[days,['x','date'],['y','date']]).includes('חלפו'));
 assert.match(render(elapsed('3'),[days,end,start]), /מתאריך b עד תאריך a/);
 console.log('Timed claims and named endpoints round-trip with negation.');
+
+// Reading an aggregate as a day requires one and only one day per date.
+// The checked clause must still contain both sums, in their original order.
+const calendar={name:'serial',roles:[['','date'],['','index']]};
+function mapping(total){
+  return lexicon({relations:[],inputs:[calendar]},
+    {...words,calendar:['date'],frames:{'date,index':{words:{serial:{dayNumber:'days'}}}}},
+    ()=>({forRelation:()=>[{total,value:1,keys:[0]}]}));
+}
+const number=(date,idx)=>['sum',[],[idx,'index'],call('serial',date,[idx,'index'])];
+const offset=['add',number(start,'x'),['value','14']];
+for(const [operator,phrase] of [['>','חל אחרי היום'],['≥','אינו מוקדם מהיום'],['=','חל ביום'],
+                               ['<','חל לפני היום'],['≤','אינו מאוחר מהיום']]){
+  const r=rule([start,end],['compare',operator,number(end,'y'),offset]);
+  const lex=mapping(true);
+  const out=definition(r,lex,()=>1).text.replace(/<[^>]+>/gu,'');
+  assert(matchesClause(sentence(r,lex),r.clauses[0]));
+  assert(out.includes(phrase)&&out.includes('14 ימים'));
+  assert(!out.includes('סכום הערכים'));
+  assert(definition(r,mapping(false),()=>1).text.includes('סכום הערכים'));
+}
+console.log('Calendar arithmetic requires a total map and preserves each comparison.');

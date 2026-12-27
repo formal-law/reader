@@ -47,7 +47,7 @@ export function bounds(terms,role,lex,{definite=false,quantity}={}){
   });
   return {dated,measured,predicates,unit};
 }
-export function comparison(x,refs,lex,aggregate){
+export function comparison(x,refs,lex,aggregate,calendarDay){
   const {left,right}=x;
   function quantity(q){
     if(q.op==='count'||q.op==='sum')return aggregate(q);
@@ -57,6 +57,19 @@ export function comparison(x,refs,lex,aggregate){
     if(q.op==='role')return form('role',[name(refs[q.slot])],{slot:q.slot,value:q.source[1]});
     if(q.op==='value')return literal(q,'<bdi dir="ltr">'+esc(q.value)+'</bdi>');
     return form(q.op,['(',quantity(q.left),' ',cue(operations[q.op]),' ',quantity(q.right),')'],{source:q.source});
+  }
+  // Write a bound relative to another date in the same calendar. An
+  // arbitrary sum, offset expression or relation retains its full formula.
+  if(left.op==='sum'&&right.op==='add'&&right.right.op==='value'){
+    const end=calendarDay?.(left,true), start=calendarDay?.(right.left,true);
+    const duration=end&&start&&end.unit===start.unit&&
+      left.body.call[1]===right.left.body.call[1]&&lex.duration(end.unit,right.right.value);
+    if(duration){
+      const offset=form('add',[start,' ',cue('עוד'),' ',literal(right.right,esc(duration))],{source:right.source});
+      const words={'<':'חל לפני היום','≤':'אינו מאוחר מהיום','=':'חל ביום','≥':'אינו מוקדם מהיום','>':'חל אחרי היום'};
+      const prefix=words[x.test]+' המתקבל כשמוסיפים ל';
+      return form('compare',[end,' ',cue(prefix),offset],{value:x.test,source:x.source});
+    }
   }
   if(left.op==='role'&&right.op==='value'&&lex.calendar(left.sort)){
     const date=dateLiteral(right.value);

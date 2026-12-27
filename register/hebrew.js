@@ -481,6 +481,20 @@ function realize(r,lex,plan,{conditionOnly=false,labelledTypes=new Set(),table=n
     return bind([cue(chain?'יש צירוף של':exists?'יש':'לכל'),' ',...parts]);
   }
 
+  // A sum over a total, single-valued date-to-day mapping is just that
+  // date's day number. Keep the sum binder and its call in the checked tree.
+  function calendarDay(q,asDate=false){
+    if(q.op!=='sum'||q.locals.length!==1||q.body.op!=='call')return null;
+    const {body}=q, [amount]=q.locals;
+    const unit=word(body)?.dayNumber;
+    if(!unit||body.args.length!==2||body.slots[1]!==amount.slot||
+       body.slots[0]===null||body.slots[0]===amount.slot||
+       !lex.calendar(body.args[0].sort)||!lex.unique(body.call[1],1))return null;
+    const atom=mark(body,{parts:[{position:0,text:argument(body.args[0])},{position:1,text:''}],
+      implicit:1,separator:''},'dayNumber');
+    const parts=asDate?[atom]:[cue('מספרו של'),' ',atom,' בלוח'];
+    return form('sum',parts,{value:[[],[amount.variable,amount.sort]],slots:[amount.slot],unit});
+  }
   function aggregate(q){
     const value=q.locals.map(b=>[b.variable,b.sort]);
     const amount=q.locals.at(-1).slot;
@@ -494,6 +508,8 @@ function realize(r,lex,plan,{conditionOnly=false,labelledTypes=new Set(),table=n
         [cue('מספר הערכים מסוג'),' ',name(refs[amount]),' שעבורם ',point(body)];
       return form('count',parts,{value:value[0],slot:amount});
     }
+    const day=calendarDay(q);
+    if(day)return day;
     const slots=q.locals.map(b=>b.slot);
     const index=slots.length>1?' לכל צירוף של '+join(slots.map(i=>name(refs[i])),'ו')+
       ' שעבורו ':' שעבורם ';
@@ -567,7 +583,7 @@ function realize(r,lex,plan,{conditionOnly=false,labelledTypes=new Set(),table=n
       }
       return form('not',[cue('התנאי הבא אינו מתקיים'),':',...list([point(x.body)])]);
     }
-    if(x.op==='compare')return comparison(x,refs,lex,aggregate);
+    if(x.op==='compare')return comparison(x,refs,lex,aggregate,calendarDay);
     if(x.parts){
       const short=choice(x)??coordinated(x)??inline(x)??assertions(x);
       if(short)return short;
