@@ -25,6 +25,7 @@ function mention(noun,prep,again) {
 export function fieldForm(noun,request,introducing=false){
   if(!noun||!Object.hasOwn(same,noun.agreement))return null;
   if(request==='topic'&&introducing)return noun.text;
+  if(request==='at')return noun.labelled?mention(noun,'ב',false):'ב'+same[noun.agreement]+' '+noun.text;
   const prep=request==='topic'||request==='definite'?'':request;
   return mention(noun,prep,false);
 }

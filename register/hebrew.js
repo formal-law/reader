@@ -39,9 +39,19 @@ export function lexicon(doc,dict={},analyzeKeys) {
   const digits=(sort,value)=>dict.groupDigits?.includes(sort)&&/^-?[1-9][0-9]{3,}$/.test(value)?
     value.replace(/\B(?=(?:[0-9]{3})+(?![0-9]))/g,','):value;
   const calendar=s=>dict.calendar?.includes(s)===true;
+  const temporal=s=>calendar(s)||dict.times?.includes(s)===true;
+  const countNoun=s=>dict.countNouns?.includes(s)===true;
+  // An integer is a duration only in an explicitly registered unit.
+  function duration(sort,value){
+    const unit=dict.durations?.[sort];
+    if(!unit)return null;
+    if(value===undefined)return unit.variable;
+    if(!/^([1-9]\d*|0)$/.test(value))return null;
+    return value==='1'?unit.one:value==='2'?unit.two:value+' '+unit.many;
+  }
   const single=(id,slot)=>keys?.forRelation(id).find(f=>f.value===slot);
   const unique=(id,slot)=>keys?.forRelation(id).find(f=>f.value===slot&&f.total);
-  return {...symbols,types,sort,noun,proper,digits,calendar,single,unique};
+  return {...symbols,types,sort,noun,proper,digits,calendar,temporal,countNoun,duration,single,unique};
 }
 
 // Only negate a finite verb directly when its scope is unambiguous.
@@ -233,8 +243,14 @@ function realize(r,lex,plan,{conditionOnly=false,labelledTypes=new Set(),table=n
   for(const b of bindings)for(const i of b.outer??bindings.slice(0,b.slot).map(t=>t.slot)){
     if(types[i]===types[b.slot]){separate.add(i);separate.add(b.slot)}
   }
-  const refs=bindings.map(({variable:v},i)=>reference(types[i],v,
-    labelledTypes.has(types[i])||separate.has(i)));
+  // A single-ground rule may name its own fields more precisely than
+  // their sorts. Locals and repeated sorts retain their binding labels.
+  const fields=!conditionOnly&&lex.word(r.name)?.fields;
+  const refs=bindings.map(({variable:v},i)=>{
+    const labelled=labelledTypes.has(types[i])||separate.has(i);
+    const local=fields&&!labelled&&i<r.roles.length&&Object.hasOwn(fields,v)&&fields[v];
+    return local||reference(types[i],v,labelled);
+  });
   // Two disjoint scopes can bind the same spelling independently.
   if(new Set(refs.slice(0,env.length)).size!==env.length||
      bindings.some(b=>b.outer?.some(i=>refs[i]===refs[b.slot])))return null;
@@ -328,7 +344,15 @@ function realize(r,lex,plan,{conditionOnly=false,labelledTypes=new Set(),table=n
     return x.op==='not'?form('not',[before,atom,after]):atom;
   }
   function fill(x,pattern){
-    return template(pattern,names(x),(i,request)=>fieldForm(nounFor(x.args[i]),request));
+    return template(pattern,names(x),(i,request)=>{
+      const q=x.args[i];
+      if(request==='duration'){
+        if(q.op==='value')return lex.duration(q.sort,q.value);
+        // Keep the variable name if this is one of several durations.
+        return refs[q.slot]===types[q.slot]?lex.duration(q.sort):null;
+      }
+      return fieldForm(nounFor(q),request);
+    });
   }
   // A sentence about the heading context cannot stand for a witness,
   // a constant or one of two visible contexts of the same sort.
@@ -363,15 +387,21 @@ function realize(r,lex,plan,{conditionOnly=false,labelledTypes=new Set(),table=n
     const connective=x.op==='or'?' או ':' וכן ';
     return form(x.op,sequence(words,cue(connective),x.op==='or'?cue(connective):', '));
   }
-  // Two finite assertions can form one sentence while keeping both
-  // sets of arguments. Never turn part of a quoted label into a join.
-  function pair(x){
-    if(x!==tree||x.parts.length!==2||x.parts.some(y=>y.op!=='call'))return null;
-    const atoms=x.parts.map(point);
-    if(atoms.some(a=>!a.realized||!['class','verb','pattern'].includes(a.origin.wording.kind)||
-      !simple(a.parts)))return null;
-    const size=wordingText(atoms.flatMap(a=>a.parts)).length;
-    return size<=110?form(x.op,[atoms[0],cue(x.op==='or'?' או ':' וכן '),atoms[1]]):null;
+  // Keep every field and every negation attached to its original call.
+  // Inline short, complete assertions only at the root of the condition.
+  function assertions(x){
+    if(x!==tree||x.parts.length>3||x.parts.some(y=>!y.call))return null;
+    const terms=x.parts.map(point);
+    let size=0;
+    for(const term of terms){
+      const atom=term.kind==='not'?term.parts.find(t=>t?.kind==='call'):term;
+      if(!atom?.realized||!['class','verb','pattern'].includes(atom.origin.wording.kind)||
+        !simple(atom.parts))return null;
+      size+=wordingText(atom.parts).length;
+    }
+    if(size>110)return null;
+    const connective=x.op==='or'?' או ':' וכן ';
+    return form(x.op,sequence(terms,cue(connective),x.op==='or'?cue(connective):', '));
   }
   function condition(x){
     const statement=assertion(x,true);
@@ -539,7 +569,7 @@ function realize(r,lex,plan,{conditionOnly=false,labelledTypes=new Set(),table=n
     }
     if(x.op==='compare')return comparison(x,refs,lex,aggregate);
     if(x.parts){
-      const short=choice(x)??coordinated(x)??inline(x)??pair(x);
+      const short=choice(x)??coordinated(x)??inline(x)??assertions(x);
       if(short)return short;
       const bare=y=>y.op==='not'&&y.call&&!word(y)?.verb&&!word(y)?.personNoun&&
         !word(y)?.negative&&!word(y)?.adjective&&!word(y)?.classNoun;
@@ -569,7 +599,14 @@ function realize(r,lex,plan,{conditionOnly=false,labelledTypes=new Set(),table=n
     if(!shared&&x.slots.length){
       const args=names(x);
       if(!x.call)return identity(x);
-      if(x.slots.includes(null))return premise(x,explicit(x),'',cue(' אינו מתקיים'));
+      if(x.slots.includes(null)){
+        // No constant may disappear into the inherited subject. Only a
+        // duration slot explicitly requested by the vocabulary can inflect it.
+        const allowed=pattern&&pattern.order.every((slot,i)=>
+          x.slots[slot]!==null||pattern.requests[i]==='duration');
+        const words=allowed&&fill(x,pattern);
+        return words?premise(x,words,'','','pattern'):premise(x,explicit(x),'',cue(' אינו מתקיים'));
+      }
       if(args.length===1&&word(x)?.personNoun){
         const subject=args[0]==='אדם'?'האדם':args[0];
         return premise(x,{parts:[{position:0,text:subject},x.op==='not'?'אינו':'הוא',word(x).personNoun]},'','','class');

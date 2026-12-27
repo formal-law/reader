@@ -555,3 +555,7 @@ A typed name also carries the vocabulary source in `member.wording`.
 The reader can list alternatives for one variable or exclude a list of
 values for it. Each member expands to its own test with its original
 operand order and sign. Run `node register/check-declarations.mjs`.
+
+## Time and quantities in Hebrew
+
+A host can supply time sorts, count nouns and duration units alongside the vocabulary. A pattern can refer to a specific time with `{2:at}` and a duration with `{count:duration}`. The latter requires a registered unit and retains the literal count or a reference to the declared variable. A pair of dates of the same sort needs named fields or an explicit column convention. A single-ground definition can give an unambiguous heading variable a more specific label with `fields`. Run `node register/check-time.mjs` for the binding and negation checks.

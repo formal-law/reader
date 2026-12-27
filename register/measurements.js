@@ -62,6 +62,16 @@ export function comparison(x,refs,lex,aggregate){
     const date=dateLiteral(right.value);
     if(date)return compare(x,quantity(left),literal(right,date),calendarTests);
   }
+  if(left.op==='role'&&right.op==='role'&&left.sort===right.sort&&lex.temporal(left.sort)){
+    const order={'<':'קודם ל־','≤':'אינו מאוחר מ־','=':'זהה ל־','≥':'אינו מוקדם מ־','>':'מאוחר מ־'};
+    return compare(x,quantity(left),quantity(right),order);
+  }
+  if(left.op==='role'&&right.op==='value'&&lex.countNoun(left.sort)){
+    const words={'<':'קטן מ־','≤':'אינו עולה על ','=':'הוא ','≥':'הוא לפחות ','>':'גדול מ־'};
+    const result=compare(x,quantity(left),quantity(right),words);
+    if(refs[left.slot]===lex.sort(left.sort))result.parts.unshift('ה');
+    return result;
+  }
   if(left.op==='count'||left.op==='size'){
     const words={'<':'קטן מ־','≤':'אינו עולה על ','=':'הוא ','≥':'הוא לפחות ','>':'עולה על '};
     return compare(x,quantity(left),quantity(right),words);
