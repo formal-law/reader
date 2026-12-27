@@ -3,13 +3,13 @@ import {occurrence,template,labelled,conclusion} from './atom.js';
 import {declarations} from './declarations.js';
 import {distinctIntroductions,subjectPlan} from './subjects.mjs';
 import {vocabulary} from './vocabulary.js';
-import {boundedValue,tablePlan,membership,description,eventDate,eventRange,dependencies,valueBinding} from './plan.js';
+import {boundedValue,tablePlan,membership,description,eventDate,eventRange,dependencies,valueBinding,projectedPeriods,sharedFacts} from './plan.js';
 import {describe,describeValue} from './descriptions.js';
 import {bounds,dateBound,dateRestriction,limits,literal,comparison} from './measurements.js';
 import {inflect,classify,identityWords,fieldForm} from './inflection.js';
 import {fieldNoun,quantityName} from './fields.js';
 import {form, html, matchesClause, cue} from './layout.js';
-import {participant,prose,eventWords,namedTest,roleLabel,timeNames,quantityNames,pluralNoun,valuePhrase} from './prose.js';
+import {participant,prose,eventWords,namedTest,roleLabel,timeNames,quantityNames,pluralNoun,valuePhrase,nominalFact} from './prose.js';
 
 const spaced = s => s.replaceAll('_',' ').replace(/([א-ת])([0-9]{4})(?![0-9])/gu,'$1 $2');
 
@@ -705,6 +705,153 @@ function realize(r,lex,plan,{conditionOnly=false,labelledTypes=new Set(),table=n
     return form('relative',[lead,link,signed(test,modifier)]);
   }
 
+  // Keep each link on the day it contributes. The comparison still
+  // carries both operands and the exact addition for the inspector.
+  function period({start,end,middle,test}){
+    function endpoint({call,index,moment},prefix){
+      const ref=refs[moment.slot];
+      const label=ref.replace(/^(מועד|רגע|זמן) (?=ה|זה$)/u,'יום ');
+      const text=label!==ref?prefix+label:(prefix==='מ'?'מה':'ועד ה')+'יום שבו חל '+ref;
+      const parts=[{position:index,text},{position:1-index,text:''}];
+      const atom=mark(call,{parts,implicit:1-index,separator:''},'day');
+      atom.origin.introduces=1-index;
+      return atom;
+    }
+    let limit;
+    if(test.op==='compare'){
+      const count=test.right.right.value.slice(0,-4);
+      const years=lex.duration('שנים',count);
+      if(!years)return;
+      const verb=count==='1'?'חלפה':'חלפו';
+      const from=/^[א-ת]/u.test(years)?'מ':'מ־';
+      const sign={'<':'פחות '+from,'≤':'לכל היותר ','=':'בדיוק ','≥':'לפחות ','>':'יותר '+from}[test.test];
+      const span=form('anniversary',[form('value',[esc(years)],{value:count}),role(start.day.slot)],
+        {source:test.right.source});
+      limit=form('compare',[role(end.day.slot),cue(verb+' '+sign),span],
+        {value:test.test,source:test.source});
+      // Give the embedded addition its own target, separate from the
+      // comparison and the two predicate links.
+      span.cell=true;
+    }else{
+      const pattern=word(test)?.[test.op==='not'?'negativePattern':'pattern'];
+      if(!pattern||test.slots.includes(null)||test.slots[pattern.order[0]]!==start.day.slot||
+         test.slots[pattern.order[1]]!==end.day.slot||pattern.literals[0]!=='מ'||
+         pattern.literals[1]!==' עד '||!pattern.literals[2].startsWith(' '))return;
+      const phrase=fill(test,pattern);
+      if(!phrase)return;
+      const label=phrase.parts.slice(4).map(p=>p.text??p).join('').trim();
+      if(!label)return;
+      limit=signed(test,mark(test,label,'period'));
+    }
+    const parts=[endpoint(start,'מ'),' ',endpoint(end,'ועד ')];
+    if(middle)parts.push(' (',point(middle),')');
+    parts.push(' ',limit);
+    return form('relative',parts);
+  }
+
+  // Introduce the common participants once. A context shared by all
+  // alternatives is one witness. Each arm keeps its own quantifiers,
+  // including when an inner person has the same type as a head field.
+  function factOpening(first){
+    const facts=sharedFacts(first);
+    if(!facts)return;
+    const {arms,common}=facts;
+    const fields=common.map(i=>participant(lex,bindings[i].sort,types[i]));
+    if(fields.some(p=>!p.known||p.numeric)||new Set(fields.map(p=>p.type)).size!==fields.length)return;
+    const times=common.filter(i=>lex.temporal(bindings[i].sort));
+    const [time]=times;
+    if(times.length!==1||bindings[time].scope!=='witness'||bindings[time].uses.length<=arms.length)return;
+    const contexts=common.filter(i=>i!==time&&bindings[i].scope==='witness');
+    if(contexts.length>1||contexts.some(i=>!fields[common.indexOf(i)].context||
+       bindings[i].uses.length!==arms.length))return;
+    const titles=arms.map(({atom})=>!word(atom)&&nominalFact(lex.term(atom.call[1])));
+    if(titles.some(t=>!t))return;
+    const topics=common.filter(i=>bindings[i].scope==='head');
+    if(!topics.length||r.roles.some(([,sort],i)=>!lex.temporal(sort)&&!topics.includes(i))||
+       !tree.parts.some(t=>t.op==='compare'&&(t.left.slot===time||t.right.slot===time)))return;
+    const document=topics.filter(i=>fields[common.indexOf(i)].document);
+    const [item]=document;
+    const classified=document.length===1&&titles.every(t=>t.document)&&
+      (types[item]==='מסמך'||titles.some(t=>t.stem===types[item]));
+    const names=arms.map(({locals,atom})=>locals.map(({binding:b})=>{
+      const p=participant(lex,b.sort,types[b.slot]);
+      if(!p.known||p.time||p.numeric||!['m','f'].includes(p.g))return;
+      const other=common.find(i=>types[i]===p.type);
+      if(other!==undefined&&atom.slots.indexOf(other)>atom.slots.indexOf(b.slot))return;
+      return p.type+(other!==undefined?p.g==='f'?' כלשהי':' כלשהו':'');
+    }));
+    if(names.some(labels=>labels.length>2||labels.some(l=>!l)||new Set(labels).size!==labels.length))return;
+    const lead=contexts.length?'במסגרת '+types[contexts[0]]+', ':'';
+    const subject=classified?fields[common.indexOf(item)]:null;
+    const stem=titles[0].stem;
+    const label=subject?.definite??(titles.every(t=>t.stem===stem)&&(titles[0].document||titles[0].event)?'ה'+stem:'האירוע');
+    const plural=arms.length>1;
+    const title=subject?subject.definite+' '+(subject.g==='f'?'היא':'הוא')+
+      (plural?(subject.g==='f'?' אחת מאלה':' אחד מאלה'):''):
+      plural?'התקיים לפחות אחד מאלה':'יש';
+    return {contexts,time,topics,label,arms,make(){
+      const options=arms.map(({atom,locals},index)=>{
+        let phrase=mark(atom,(plural?'':lead+title+' ')+titles[index].label,'nominal');
+        for(let i=locals.length-1;i>=0;i--){
+          const {binding,source}=locals[i];
+          const link=i===locals.length-1?' בעניין ':' ו';
+          phrase=form('some',[phrase,cue(link+esc(names[index][i]))],
+            {value:[binding.variable,binding.sort],slot:binding.slot,source});
+        }
+        return phrase;
+      });
+      if(plural)return groupList('or',esc(lead+title),options);
+      return options[0];
+    }};
+  }
+
+  function withPeriods(start,subject,wrap){
+    if(!lex.prose||tree.op!=='and'||!clause.witnesses.length)return;
+    const periods=projectedPeriods(tree,bindings,lex);
+    const first=tree.parts[0];
+    const opening=!conditionOnly&&factOpening(first);
+    if(!periods.length&&!opening)return;
+    const absorbed=new Set(),replacements=new Map(),skip=new Set();
+    let heading=subject;
+    if(opening){
+      const {time,contexts,topics,label,arms}=opening;
+      const heads=refs.slice(0,r.roles.length);
+      for(const i of topics){
+        if(arms.some(a=>a.locals.some(l=>types[l.binding.slot]===types[i]))&&
+           bindings.every(t=>t.slot===i||types[t.slot]!==types[i]||arms.some(a=>a.locals.some(l=>l.binding===t))))
+          heads[i]=types[i];
+      }
+      const stamp=heads.findIndex((_,i)=>lex.temporal(bindings[i].sort));
+      if(stamp!==-1&&bindings[stamp].sort===bindings[time].sort&&heads[stamp]==='רגע הייחוס')
+        heads[stamp]='מועד הייחוס';
+      if(subject){
+        heading=introduce(r,lex,heads);
+        if(!heading)return;
+      }else start='לעניין '+join(heads.map(fieldName),'ו')+', '+start;
+      heads.forEach((ref,i)=>refs[i]=ref);
+      refs[time]=(['תאריך','יום'].includes(types[time])?'יום ':'מועד ')+label;
+      for(const slot of [time,...contexts])absorbed.add(slot);
+      replacements.set(first,opening.make());
+    }
+    for(const pair of periods){
+      const phrase=period(pair);
+      if(!phrase)continue;
+      absorbed.add(pair.start.day.slot);
+      absorbed.add(pair.end.day.slot);
+      replacements.set(pair.start.call,phrase);
+      skip.add(pair.end.call);
+      if(pair.middle)skip.add(pair.middle);
+      skip.add(pair.test);
+    }
+    if(!absorbed.size)return;
+    const rest=bindings.filter(b=>b.scope==='witness'&&!absorbed.has(b.slot));
+    const binder=rest.length?'יש '+join(rest.map(b=>introduction(b.slot)),'ו')+
+      (rest.length===1?relativeLink(rest[0].slot):' כך ש'):'';
+    const items=tree.parts.filter(t=>!skip.has(t)).map(t=>replacements.get(t)??point(t));
+    const body=items.length===1?items[0]:groupList('and',intro('and'),items);
+    return {...wrap(start+binder,body),conclusion:heading||undefined};
+  }
+
   // An existential event and its comparisons form one assertion. A
   // negated existential denies that event in the whole interval, not
   // just at one of its endpoints. Never move through another quantifier.
@@ -1039,6 +1186,8 @@ function realize(r,lex,plan,{conditionOnly=false,labelledTypes=new Set(),table=n
       const field=fieldAssertion(tree,bindings[slot],{heading:subject});
       if(field)return {...wrap(start,form('witness',[field.content],{slot})),witnessSlot:slot};
     }
+    const joined=withPeriods(start,subject,wrap);
+    if(joined)return joined;
     const d=relativeSubject(plan);
     const relative=d&&describe(d,language,true);
     const range=!relative&&clause.witnesses.length===1&&boundedValue(tree,r.roles.length,{clause:true});

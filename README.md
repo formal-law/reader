@@ -610,3 +610,22 @@ cutoff on its link. The date, direction and inclusion of the endpoint
 come from that comparison. For a negated test with an exact complementary
 bound, only the bound changes. Calendar validation and the restrictions
 on positions within a day apply here too.
+
+### Event alternatives and calendar periods
+
+A set of positive alternatives can introduce one event when the same
+participants occur in the same order in each alternative. An arm can
+quantify its own participants. Their descriptions and inspector targets
+stay in that arm. The event date can then refer to the common subject.
+A repeated field, a different topic or a shared local used elsewhere
+prevents that shorter introduction.
+
+An ordered position within a day can have a separate calendar date.
+The renderer recognises the definition
+`day * 100 ≤ position < day * 100 + 100` in either operand order.
+It can use two such local dates as linked endpoints of a period if
+the period accounts for both dates' remaining uses. The original
+comparison of positions is preserved, since events on the same day
+can occur in either order. A whole-year cutoff requires a declared
+calendar supporting year offsets. The comparison and the addition
+remain individually inspectable.

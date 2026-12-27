@@ -338,3 +338,67 @@ assert.match(relativeDate({operator:'<'}).text,/יום המסירה של הבק�
 assert.notEqual(relativeDate({negative:true}).kind,'field');
 assert.notEqual(relativeDate({key:false}).kind,'field');
 console.log('Named date fields, relative endpoints and negated intervals passed.');
+
+// The event, its alternatives and its time limit are independent.
+// Test on a different subject with an anonymous conversion. Only the
+// second arm introduces a document and a person.
+function reviewPeriod({name='clock',years=3,offset=0,strict=false,flip=false,
+                       scale=100,upper='<',guard=false,extra=false,reverse=false,
+                       missingOrder=false,wrongDay=false,movePerson=false,
+                       yearSpans=['תאריך'],swap=false}={}){
+  const filing=['filing','בקשה'],caseFile=['case','הליך'];
+  const stamp=['clockField','רגע'],end=['deadline','רגע'];
+  const a=['a','תאריך'],b=['b','תאריך'],item=['item','מסמך'];
+  const args=(x,y)=>reverse?[y,x]:[x,y];
+  const base=['mul',...args(ref(a),amount(scale))];
+  const lower=flip?['compare','≤',base,ref(stamp)]:['compare','≥',ref(stamp),base];
+  const rest=['compare',upper,ref(stamp),['add',base,amount(100)]];
+  const projection={name,roles:args(stamp,a),coverage:guard?call('available',stamp):null,
+    clauses:[{witnesses:[],body:['and',...args(lower,rest)]}]};
+  const shared=[filing,caseFile,person];
+  const branch=[filing,caseFile,...(movePerson?[other,person]:[person,other]),item,stamp];
+  const direct=call('בקשת_הארכה',...shared,stamp);
+  const nested=['some',...other,['some',...item,call('בקשת_אישור',...branch)]];
+  const choice=['or',direct,nested];
+  const order=cmp(stamp,'≤',end);
+  const deadline=['compare',strict?'<':'≤',ref(wrongDay?a:b),['add',ref(wrongDay?b:a),amount(years*10000+offset)]];
+  const parts=[choice,...(missingOrder?[]:[order]),call(name,...args(stamp,a)),
+    call(name,...args(end,b)),deadline,...(extra?[cmp(a,'<',b)]:[])];
+  const row={name:'rule',roles:[filing,person,end],clauses:[{
+    witnesses:swap?[b,stamp,a,caseFile]:[caseFile,stamp,a,b],body:parts.reduce((x,y)=>['and',x,y])
+  }]};
+  const inputs=[{name:direct[1],roles:[...shared,stamp]},{name:'בקשת_אישור',roles:branch},
+    {name:'available',roles:[stamp]}];
+  const lx=lexicon({inputs,relations:[projection,row]},{prose:true,...dates,yearSpans,orderedDays:['רגע']});
+  const plan=sentence(row,lx,false,true);
+  assert(matchesClause(plan,row.clauses[0]));
+  const origins=[],markers=[];
+  const result=definition(row,lx,(n,env,o)=>origins.push({id:n[1],env,...o}),p=>markers.push(p),
+    {conclusions:true,topics:true});
+  assert.deepEqual(origins.map(o=>o.id),[direct[1],'בקשת_אישור',name,name]);
+  assert(markers.some(p=>p.source===nested)&&markers.some(p=>p.source===nested[3]));
+  assert(markers.some(p=>p.source===deadline));
+  assert.deepEqual(markers.filter(p=>p.kind==='compare').map(p=>p.value),
+    parts.filter(p=>p[0]==='compare').map(p=>p[1]));
+  return {plan,origins,text:strip(result.text),clause:row.clauses[0],markers,deadline};
+}
+for(const flip of [false,true])for(const reverse of [false,true]){
+  const result=reviewPeriod({flip,reverse,swap:reverse,name:flip?'convert':'bucket'});
+  assert.match(result.text,/מיום הבקשה ועד יום הייחוס חלפו לכל היותר 3 שנים/);
+  assert.match(result.text,/במסגרת הליך/);
+  assert.doesNotMatch(result.text,/יש צירוף|יש תאריך| · /);
+  assert(result.markers.some(p=>p.source===result.deadline[3]));
+  assert.deepEqual(result.origins.slice(-2).map(o=>o.introduces),reverse?[0,0]:[1,1]);
+  assert.deepEqual(result.origins.map(o=>o.env.length),[7,9,7,7]);
+  assert(!matchesClause(result.plan,reviewPeriod({years:4}).clause));
+}
+assert.match(reviewPeriod({years:1,strict:true}).text,/פחות משנה אחת/);
+assert.match(reviewPeriod({years:2}).text,/לכל היותר שנתיים/);
+for(const options of [{scale:10},{upper:'≤'},{offset:1},{guard:true},{extra:true},
+                      {wrongDay:true},{missingOrder:true},{yearSpans:[]}]){
+  const result=reviewPeriod(options);
+  assert(!result.origins.some(o=>o.wording.kind==='day'));
+  assert(!result.text.includes('לכל היותר 3 שנים'));
+}
+assert.notEqual(reviewPeriod({movePerson:true}).origins[0].wording.kind,'nominal');
+console.log('Day conversion, shared alternatives, nested roles and strict and inclusive anniversaries passed.');

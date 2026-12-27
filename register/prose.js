@@ -612,6 +612,22 @@ export function namedTest(term,arguments_,deny,standalone){
 // tests. A local day is not necessarily different from the reference day.
 const events=set(`לידה פרישה תשלום מינוי רישום התחלה תחילה סיום בדיקה הגשה מסירה הוצאה אישור פתיחה ביטול פרסום פקיעה
   חתימה העברה הודעה החלטה אירוע מעשה פנייה שינוי פעולה קבלה עסקה`);
+// A nominal alternative names an occurrence, not an instruction to
+// assign the first person in its signature as the agent. Keep an "or"
+// inside a noun phrase inside that one linked label.
+export function nominalFact(term){
+  const [head,second,...tail]=term.split(' ');
+  const stem=constructs.has(head)&&head.endsWith('ת')?head.slice(0,-1)+'ה':head;
+  if(!documents.has(stem)&&!occurrences.has(head)&&!events.has(head))return;
+  if(!second&&stem!==head||[second,...tail].some(w=>active.has(w)||passive.has(w))||
+     states.has(second)||following.has(tail.at(-1)??second)||
+     /[()״]|(^| )(אם|אלא|לא|אינו|אינה|וכן|וגם|למעט|ובלבד)( |$)/u.test(term))return;
+  const topic=stem!==head&&['החלטה','הודעה','דרישה','בקשה'].includes(stem)&&/(ים|ות)$/u.test(second)&&
+    !second.startsWith('ה')&&!explicitActor.has(second)&&!people.has(second);
+  const label=topic?[stem,'בעניין',second,...tail].join(' '):term;
+  return {label,stem,document:documents.has(stem),event:events.has(stem)};
+}
+
 export function timeNames(types,bindings){
   const refs=new Map(),introductions=new Map();
   for(const type of new Set(types.filter(t=>temporal.has(t)))){

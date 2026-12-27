@@ -164,6 +164,9 @@ export function comparison(x,refs,lex,aggregate,calendarDay,agreement){
     const female=lex.noun(left.sort,refs[left.slot],false)?.agreement==='f';
     const order=female?{'<':'קודמת ל־','≤':'אינה מאוחרת מ־','=':'זהה ל־','≥':'אינה מוקדמת מ־','>':'מאוחרת מ־'}:
       {'<':'קודם ל־','≤':'אינו מאוחר מ־','=':'זהה ל־','≥':'אינו מוקדם מ־','>':'מאוחר מ־'};
+    // A Hebrew preposition attaches directly to a named time.
+    if(lex.prose&&/^(מועד|יום|רגע|תאריך|זמן|עת) [א-ת]/u.test(refs[right.slot]))
+      order[x.test]=order[x.test].replace(/־$/u,'');
     return compare(x,subject(left),subject(right),order);
   }
   if(left.op==='role'&&lex.countNoun(left.sort)){

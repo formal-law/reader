@@ -189,6 +189,87 @@ export function valueBinding(tree,binding,determines){
   if(determines(source.call[1],position))return {source,position,tests,slot};
 }
 
+// A two-digit position within a day is ordered more finely than the
+// date. Check the defining half-open interval, independently of the
+// name and of which argument is declared first.
+function dayOf(call,bindings,lex){
+  if(call.op!=='call'||call.slots.length!==2||call.slots.includes(null))return;
+  const row=lex.lookup(call.call[1]);
+  if(row.coverage||row.clauses?.length!==1||row.clauses[0].witnesses.length)return;
+  const [op,lower,upper]=row.clauses[0].body;
+  if(op!=='and')return;
+  for(const i of [0,1]){
+    const moment=bindings[call.slots[i]],day=bindings[call.slots[1-i]];
+    if(!lex.orderedDay(moment.sort)||!lex.calendar(day.sort)||day.scope!=='witness'||day.uses.length!==2)continue;
+    const role=(q,pos)=>q[0]==='role'&&q[1]===row.roles[pos][0];
+    const scale=q=>q[0]==='value'&&q[1]==='100';
+    const base=q=>q[0]==='mul'&&(role(q[1],1-i)&&scale(q[2])||scale(q[1])&&role(q[2],1-i));
+    function inequality(t,sign,left,right){
+      return t[0]==='compare'&&(t[1]===sign&&left(t[2])&&right(t[3])||
+        t[1]===(sign==='≤'?'≥':'>')&&right(t[2])&&left(t[3]));
+    }
+    const at=q=>role(q,i);
+    const from=t=>inequality(t,'≤',base,at);
+    const until=t=>inequality(t,'<',at,q=>q[0]==='add'&&base(q[1])&&scale(q[2]));
+    if(from(lower)&&until(upper)||from(upper)&&until(lower))return {call,index:i,moment,day};
+  }
+}
+
+// The projections may be read as the endpoints of a period only if
+// every use of both days is accounted for. The order check on moments
+// stays separate, even if the two moments fall on the same date.
+export function projectedPeriods(tree,bindings,lex){
+  const periods=[];
+  if(tree.op!=='and'||!lex.prose)return periods;
+  const {parts}=tree;
+  const isRole=(q,b)=>q.op==='role'&&q.slot===b.slot;
+  for(let i=0;i+2<parts.length;i++){
+    const start=dayOf(parts[i],bindings,lex);
+    if(!start)continue;
+    const end=dayOf(parts[i+1],bindings,lex);
+    if(!end||start.day===end.day||start.moment===end.moment||
+        start.day.sort!==end.day.sort||start.moment.sort!==end.moment.sort||
+        [start.day,end.day].includes(start.moment)||[start.day,end.day].includes(end.moment))continue;
+    const ordered=t=>t.op==='compare'&&(
+      ['<','≤'].includes(t.test)&&isRole(t.left,start.moment)&&isRole(t.right,end.moment)||
+      ['>','≥'].includes(t.test)&&isRole(t.left,end.moment)&&isRole(t.right,start.moment));
+    const order=parts.find(ordered);
+    const middle=parts[i+2]===order?order:null;
+    const test=parts[i+(middle?3:2)];
+    if(!test)continue;
+    if(test.op==='compare'){
+      if(!lex.yearSpan(end.day.sort)||!isRole(test.left,end.day)||test.right.op!=='add'||
+         !isRole(test.right.left,start.day)||test.right.right.op!=='value'||
+         !/^[1-9][0-9]{0,2}0000$/.test(test.right.right.value)||
+         !order&&['<','≤'].includes(test.test))continue;
+    }else if(!test.call||!test.slots.includes(start.day.slot)||!test.slots.includes(end.day.slot))continue;
+    periods.push({start,end,middle,test});
+    i+=middle?3:2;
+  }
+  return periods;
+}
+
+// A positive alternative can share a topic even if some arms also
+// introduce participants of their own. Never lift a local out of its
+// arm or merge arguments that happen to have the same sort.
+export function sharedFacts(node){
+  const arms=[];
+  for(let t of node.op==='or'?node.parts:[node]){
+    const locals=[];
+    while(t.op==='some'){
+      if(t.binding.uses.length!==1)return;
+      locals.push(t);
+      t=t.body;
+    }
+    if(t.op!=='call'||t.slots.includes(null)||new Set(t.slots).size!==t.slots.length)return;
+    const common=t.slots.filter(i=>!locals.some(l=>l.binding.slot===i));
+    if(!common.length||arms.length&&(arms[0].common.length!==common.length||
+        common.some((slot,i)=>arms[0].common[i]!==slot)))return;
+    arms.push({atom:t,common,locals});
+  }
+  return {arms,common:arms[0].common};
+}
+
 // An event may introduce the time consumed by the next predicate.
 // This is a join on one local binding, not an assumption that the event
 // has a date in every record. Never cross a choice or a negated event.
