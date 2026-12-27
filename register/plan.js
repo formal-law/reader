@@ -136,6 +136,59 @@ export function sharedFrame(rule,lookup,{subsets=false}={}){
   return plan&&(plan.frame==='shared'||(subsets&&plan.frame==='subset'))?plan.tree:null;
 }
 
+// Does fixing the other arguments leave at most one possible value?
+// Propagate keys through local variables of a single definition. A
+// partial lookup stays partial, even if each later lookup is total.
+// This is deliberately separate from evidence for a total noun.
+export function dependencies(lookup,single){
+  const proved=new Set(),active=new Set();
+  function determines(id,position){
+    if(single(id,position))return true;
+    const key=JSON.stringify([id,position]);
+    if(proved.has(key))return true;
+    const row=lookup(id);
+    if(active.has(key)||!row?.clauses||!row.roles[position])return false;
+    const plan=clausePlan(row,lookup);
+    if(!plan)return false;
+    const {tree}=plan;
+    const calls=(tree.op==='and'?tree.parts:[tree]).filter(t=>t.op==='call');
+    const known=new Set(row.roles.map((_,i)=>i));
+    known.delete(position);
+    active.add(key);
+    let size;
+    do{
+      size=known.size;
+      for(const call of calls){
+        const unknown=call.slots.filter(i=>i!==null&&!known.has(i));
+        if(unknown.length!==1)continue;
+        const [slot]=unknown;
+        if(determines(call.call[1],call.slots.indexOf(slot)))known.add(slot);
+      }
+    }while(!known.has(position)&&known.size>size);
+    active.delete(key);
+    // A failed search may depend on the current recursion stack.
+    if(known.has(position))proved.add(key);
+    return known.has(position);
+  }
+  return determines;
+}
+
+// The first conjunct supplies a field. Every following predicate
+// must use the very same binding once, in this scope and in order.
+// Repeated arguments and constants need a fuller description.
+export function valueBinding(tree,binding,determines){
+  if(tree.op!=='and'||tree.parts.length!==binding.uses.length)return;
+  const [source,...tests]=tree.parts;
+  const {slot}=binding;
+  if(source.op!=='call'||source.slots.includes(null)||
+     new Set(source.slots).size!==source.slots.length)return;
+  const position=source.slots.indexOf(slot);
+  if(position<0||!tests.every(t=>t.op==='compare'?
+    t.left.op==='role'&&t.left.slot===slot:
+    t.call&&t.slots.filter(i=>i===slot).length===1))return;
+  if(determines(source.call[1],position))return {source,position,tests,slot};
+}
+
 // An event may introduce the time consumed by the next predicate.
 // This is a join on one local binding, not an assumption that the event
 // has a date in every record. Never cross a choice or a negated event.

@@ -586,4 +586,27 @@ With `prose` enabled, a known field name can supply agreement and the definite a
 
 The adapter can express a time choice as an event with one or two bounds. The event and comparisons must account for every use of that choice. Negation covers the entire interval. The endpoint opens the time choice in the inspector and the preposition opens the original comparison. A host that uses eight-digit dates can opt specific calendar sorts into `yearSpans`. This recognizes exact multiples of 10,000 added to a date and valid month-day offsets from a year multiplied by 10,000. No rounding to another day is implied. Run `node register/check-prose.mjs` for examples and checks against changes in scope, endpoints and arithmetic.
 
-A local date can also connect an event to a second test. In a conjunction of two calls, an affirmative event with a time adverb can carry a test of that same date. The second call may supply `when` and `negativeWhen` for a unary date test, or a full predicate whose final field uses `at`. The event stays affirmative even when the test is negated. This form needs no assumption that a date is always available. Both calls keep their own links, and the inspector traces the second date back to the event. A two-field event can supply `contextEvent` when the heading already names its sole other participant.
+A local date can also connect an event to a second test. In a conjunction of two calls, an affirmative event with a time adverb can carry a test of that same date. The second call may supply `when` and `negativeWhen` for a unary date test, or a full predicate whose final field uses `at`. The event stays affirmative even when the test is negated. This form needs no assumption that a date is always available. Both calls keep their own links, and the inspector traces the second date back to the event.
+
+## Local values in Hebrew
+
+With `prose` and the book's cardinality analysis enabled, the reader can
+use a field as the subject of its tests. For example, a lookup of a
+parcel's weight followed by two bounds can read as one statement about
+the weight. The first positive call must supply the value. Each later
+test must refer to that binding exactly once. A repeated argument, an
+alternative or a change of scope leaves the fuller form available.
+
+`lex.determines(id, position)` checks whether fixing the other arguments
+allows at most one result. It can follow keys through positive calls in
+a single definition, including a chain through a local variable. The
+search never relies on a circular proof or a provider fallback. It
+doesn't establish existence. The source call remains an affirmative
+part of the condition and retains its own link. Negating a classification
+of a partial field keeps the explicit choice.
+
+A unary date test defined by a single calendar comparison can state its
+cutoff on its link. The date, direction and inclusion of the endpoint
+come from that comparison. For a negated test with an exact complementary
+bound, only the bound changes. Calendar validation and the restrictions
+on positions within a day apply here too.

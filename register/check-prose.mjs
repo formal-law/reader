@@ -255,3 +255,62 @@ const atMeeting=example([meeting],[{name:'מועד_הישיבה',roles:[meeting,
   ['and',call('מועד_הישיבה',meeting,start),['not',dateTest]],withoutAdverb,[start]);
 assert.match(atMeeting.text,/הישיבה התקיימה במועד שבו ההסדר אינו חל/);
 console.log('Event dates keep their original tests, polarity and binding identity.');
+
+// A lookup may produce a measured amount or a participant. No lexeme
+// proves uniqueness, and a partial key never licenses a negated lookup.
+function boundField(label,sort,body,{total=false,key=0,inline=false}={}){
+  const value=['v',sort];
+  const source=call(label,value,app);
+  const target=call('qualified',value);
+  const test=body(value,source,target);
+  const clause={body:inline?['some',...value,test]:test,witnesses:inline?[]:[value]};
+  const row={name:'policy',roles:[app],clauses:[clause]};
+  const inputs=[{name:label,roles:[value,app]},{name:'qualified',roles:[value]}];
+  const dict={prose:true,countNouns:[sort],frames:{אדם:{words:{qualified:{adjective:'כשיר'}}}}};
+  const lx=lexicon({inputs,relations:[row]},dict,()=>({
+    forRelation:id=>id===label?[{value:key,total,bound:{assumption:0}}]:[]
+  }));
+  const plan=sentence(row,lx);
+  assert(matchesClause(plan,clause));
+  const origins=[],markers=[];
+  const text=definition(row,lx,(n,e,o)=>origins.push(o),p=>markers.push(p)).text;
+  return {text:strip(text),markers,origins,clause,plan};
+}
+const band=(v,source)=>['and',source,['and',['compare','≥',ref(v),amount(5)],['compare','<',ref(v),amount(12)]]];
+for(const inline of [false,true]){
+  const result=boundField('סכום','מספר',band,{inline});
+  assert.match(result.text,/הסכום של הבקשה הוא לפחות 5 וקטן מ־12/);
+  assert.deepEqual(result.markers.filter(p=>p.kind==='compare').map(p=>p.value),['≥','<']);
+  assert.equal(result.markers.some(p=>p.kind==='some'&&p.source===result.clause.body),inline);
+}
+assert.match(boundField('שעות_עבודה_בשבוע','כמות',band).text,/מספר שעות עבודה בשבוע .* הוא לפחות 5/);
+assert.match(boundField('כמות','מספר',band).text,/הכמות של הבקשה היא לפחות 5 וקטנה מ־12/);
+const personField=(body,options)=>boundField('מגיש','אדם',body,options);
+const joinField=(v,s,t)=>['and',s,t];
+const excludeField=(v,s,t)=>['and',s,['not',t]];
+const participantField=personField(joinField);
+assert.equal(participantField.origins[0].introduces,0);
+assert.deepEqual(participantField.origins[1].describedBy,[{key:1,position:0}]);
+assert.match(participantField.text,/מגיש הבקשה כשיר/);
+const excludedField=personField(excludeField,{total:true});
+assert.equal(excludedField.origins[1].negative,true);
+assert(!matchesClause(participantField.plan,excludedField.clause));
+for(const unchanged of [
+  personField(joinField,{key:1}),personField(excludeField),
+  personField((v,s,t)=>['or',s,t]),personField((v,s,t)=>['and',['not',s],t]),
+  personField((v,s,t)=>['and',s,['or',t,t]])
+])assert.notEqual(unchanged.origins[0].wording.kind,'field');
+console.log('Field bindings keep both endpoints, role agreement, inspector links and existence guards.');
+
+// A date can modify an ordinary predicate with no literal boundary.
+const reference=['stamp','תאריך'];
+const posted={name:'מסירה',roles:[app,reference]};
+const effective={name:'eligible',roles:[reference]};
+const lookupDate={name:'eligibleFrom',roles:[app],clauses:[{witnesses:[reference],
+  body:['and',call(posted.name,app,reference),call(effective.name,reference)]}]};
+const dateWords={prose:true,calendar:['תאריך'],frames:{תאריך:{words:{
+  eligible:{pattern:'ההסדר חל {1:at}'}
+}}}};
+const fieldLex=lexicon({inputs:[posted,effective],relations:[lookupDate]},dateWords,
+  ()=>({forRelation:id=>id===posted.name?[{value:1,total:false}]:[]}));
+assert.match(strip(definition(lookupDate,fieldLex,()=>1).text),/ביום המסירה של הבקשה ההסדר חל/);

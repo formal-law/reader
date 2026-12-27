@@ -1,6 +1,7 @@
 // Optional, compositional Hebrew for declarations without an authored
 // sentence. The predicate and its arguments are data. A frame must account
 // for every argument, including literals, before it can be printed.
+import {quantityName} from './fields.js';
 const set=words=>new Set(words.trim().split(/\s+/u));
 const people=set(`אדם איש עובד שופט עוסק מנהל מפקח מפקד חייל שוטר מבוטח בעלים קטין נציג חבר מועמד מבקש משיב תובע נתבע
   חייב זכאי נותן מקבל מעסיק לקוח צרכן מנהיג אזרח רופא מציע עובד_מדינה בעל_רישיון`);
@@ -501,6 +502,14 @@ export function prose(term,arguments_,deny=false){
   if(scoped){
     const topic=!fields.length?[]:one?.type==='עניין'?[' ',token(one,one.prep('ב')+' הנדון')]:
       one?.context?[' ',token(one,one.prep('ב'))]:[' בנוגע ',...enumerate(fields,'ל')];
+    // Keep the subject before the verb, including an adjective that
+    // belongs to the subject. A separate topic is never its object.
+    if(one&&['חל','חלה'].includes(first)&&neutral.has(second)&&
+       !term.includes(one.definite)&&(!rest.length||rest[0]==='על'||rest.length===1&&rest[0].startsWith('ה'))){
+      const split=rest[0]==='על';
+      const subject=split?second:[second,...rest].join(' ');
+      return finish([subject,deny?' לא ':' ',first,...(split?[' '+rest.join(' ')]:[]),...topic]);
+    }
     if(second&&duties.has(first)&&!property.has(second)&&!passive.has(second)&&!active.has(second)&&
        !['תחולת','חזקת'].includes(first)){
       const f=['חובת','חובה','אחריות','חבות','הגבלת'].includes(first);
@@ -663,15 +672,93 @@ export function measure(term,fields){
 // Do not borrow a description from inside a choice, negation or quantifier.
 const numericFields=set('מספרי מספר מספרים מניין כמות ערך');
 const units={חודשי:'חודשי',ימי:'ימי',שנות:'שנות',דקות:'דקות',שעות:'שעות'};
-const quantityHeads=set('גיל מספר גובה סכום שיעור שכר כמות עלות מחיר משקל אורך רוחב שטח שווי מניין משך');
-function measuredName(term){
+const quantityHeads=set('גיל מספר גובה סכום שיעור שכר כמות עלות מחיר משקל אורך רוחב שטח שווי מניין משך מחזור ממוצע אחוז נפח היקף הון מדד הכנסה');
+const spans=set('ימים חודשים שנים שעות דקות');
+const boundaries=set('תחילת סוף תום');
+
+// Name the value only after the planner establishes dependence. A
+// recognisable noun can supply a construct ("date of …", "number of …").
+// Otherwise keep the label intact, separate from its typed arguments.
+export function valuePhrase(term,fields,position,{inHeading,adverb}){
+  const field=fields[position];
+  const keys=fields.map((p,i)=>({...p,position:i})).filter(p=>p.position!==position);
+  if(keys.length>2||new Set(keys.map(p=>p.type)).size!==keys.length)return;
+  const [first,second,...rest]=term.split(' ');
+  const single=keys.length===1&&keys[0];
+  const result=(parts,agreement)=>({
+    words:{...words([...parts,{position,text:''}]),implicit:position},agreement
+  });
+  const lead=text=>adverb?'ב'+text.replace(/^ה/u,''):text;
+  let label,agreement=field.g,qualifier='';
+  if(field.time){
+    if(field.g!=='m')return;
+    const unit=['יום','תאריך'].includes(field.type)?'יום':'מועד';
+    const date=['יום','מועד','תאריך'].includes(first);
+    if((date||first==='ביום'&&single?.time)&&single&&!rest.length&&(!second||second===single.type||second===single.definite||
+       single.time&&temporal.has(second.replace(/^ה/u,'')))){
+      if(single.time)return result([lead('התאריך המתאים '),token(single,single.prep('ל'))],'m');
+      return result([lead(first+' '),token(single,single.definite)],'m');
+    }
+    if((date||boundaries.has(first))&&second&&!multiple.test(term)&&!active.has(second)&&!passive.has(second)){
+      if(second.startsWith('ה')||rest.length)label=term;
+      else if(events.has(second)||occurrences.has(second)||/^[א-ת]{2}י[א-ת]ה$/u.test(second))
+        label=first+' ה'+second;
+      if(label&&boundaries.has(first))label=unit+' '+label;
+    }
+    // Productive action-noun patterns such as ktiva and hafkada.
+    else if(!second&&!active.has(first)&&!passive.has(first)&&
+        (events.has(first)||occurrences.has(first)||/^(?:[א-ת]{2}י[א-ת]ה|ה[א-ת]{3}ה)$/u.test(first)))
+      label=unit+' ה'+first;
+    else if(!second&&['נולד','נולדה'].includes(first))label=unit+' הלידה';
+  }else if(field.numeric){
+    agreement=['כמות','עלות','הכנסה'].includes(first)?'f':'m';
+    if(!multiple.test(term)){
+      if(!second&&quantityHeads.has(first))label='ה'+first;
+      else if(spans.has(first)&&(!Object.hasOwn(units,first)||suffix(second)||
+         second.startsWith('מ')&&events.has(second.slice(1)))){
+        label='מספר ה'+first;
+        if(second)qualifier=' '+[second,...rest].join(' ');
+      }else if(quantityHeads.has(first)&&second){
+        if(first==='גיל'||suffix(second)||second.startsWith('ב')){
+          label='ה'+first;
+          qualifier=' '+(first==='גיל'&&spans.has(second)?'ב':'')+[second,...rest].join(' ');
+        }else label=term;
+      }else label=measuredName(term,true);
+    }
+  }else if(!second&&single&&field.person){
+    const stem=first.replace(/^ה/u,'');
+    if(Object.hasOwn(holders,stem)&&holders[stem].has(single.key))
+      return result([stem+' ',token(single,single.definite)],agreement);
+    if(roleNames.has(stem)&&single.context)
+      return result(['ה'+stem+' ',token(single,single.prep('ב'))],agreement);
+  }
+  if(!label){
+    if(!field.known||field.constant||field.type.includes(' '))return;
+    label=quantityName(field.type)||'ה'+field.type;
+    agreement=quantityName(field.type)?'m':field.g;
+    qualifier=' לפי ״'+term+'״';
+  }
+  label=lead(label);
+  if(single&&inHeading&&!single.actor&&!single.time)return {words:label+qualifier,agreement};
+  if(single&&label.endsWith(' '+single.definite))
+    return result([label.slice(0,-single.definite.length),token(single,single.definite),qualifier],agreement);
+  const parts=[label];
+  for(const key of keys){
+    if(!key.time&&(single||key.actor))parts.push(' של ',token(key,key.definite));
+    else parts.push(' ',token(key,key.prep(key.context||key.time?'ב':'ל')));
+  }
+  return result([...parts,qualifier],agreement);
+}
+function measuredName(term,complete=false){
   const [first,second,...rest]=term.split(' ');
   if(multiple.test(term)||/[()״0-9]/u.test(term))return;
   if(first==='גיל')return 'הגיל'+(second?' '+[second,...rest].join(' '):'');
   if(!second)return;
   if(Object.hasOwn(units,first)&&!suffix(second)){
+    if(complete&&rest.length)return 'מספר '+term;
     const noun=second==='ותק'?'וותק':second;
-    return 'מספר '+units[first]+' '+(noun.startsWith('ה')?noun:'ה'+noun);
+    const definite=noun.startsWith('ה')&&!/^ה[א-ת]{3,}ה$/u.test(noun);
+    return 'מספר '+units[first]+' '+(definite?noun:'ה'+noun);
   }
   if(['שנים','חודשים','ימים'].includes(first)&&second.startsWith('מ')&&second.length>2&&!rest.length&&/^מ(ה|פרסום|הגשה|מתן|קבלה|השלמה|סיום|תחילת|לידה|קבלת|מסירה|תום)/u.test(second))
     return 'מספר ה'+first+' שחלפו '+(second==='מהשלמה'?'מההשלמה':second);

@@ -8,21 +8,47 @@ export const datePredicate={'<':'חל לפני ','≤':'אינו מאוחר מ־
 export const calendarTests={'<':'לפני ','≤':'לא יאוחר מ־','=':'ביום ','≥':'לא לפני ','>':'אחרי '};
 const operations={add:'ועוד',sub:'פחות',mul:'כפול'};
 const months='ינואר פברואר מרץ אפריל מאי יוני יולי אוגוסט ספטמבר אוקטובר נובמבר דצמבר'.split(' ');
-export function dateLiteral(value,source=value){
+function calendarText(value){
   if(!/^[1-9][0-9]{7}$/.test(value))return null;
   const year=Number(value.slice(0,4)),month=Number(value.slice(4,6)),day=Number(value.slice(6));
   const date=new Date(Date.UTC(year,month-1,day));
   if(date.getUTCFullYear()!==year||date.getUTCMonth()!==month-1||date.getUTCDate()!==day)return null;
-  return '<bdi title="'+esc(source)+'">'+day+' ב'+months[month-1]+' '+year+'</bdi>';
+  return day+' ב'+months[month-1]+' '+year;
+}
+export function dateLiteral(value,source=value){
+  const text=calendarText(value);
+  return text&&'<bdi title="'+esc(source)+'">'+text+'</bdi>';
 }
 
 // A position within a day is not an hour. Only the lower boundary 00
 // licenses "before that day" or "on or after that day". A comparison
 // against 01, or an equality with 00, still needs the exact position.
-export function dateBound(lex,sort,value,test){
-  if(lex.calendar(sort)&&value.length===8)return dateLiteral(value);
+function boundDay(lex,sort,value,test){
+  if(lex.calendar(sort)&&value.length===8)return value;
   if(!lex.orderedDay(sort)||!/^\d{8}00$/.test(value)||!['<','≥'].includes(test))return null;
-  return dateLiteral(value.slice(0,8),value);
+  return value.slice(0,8);
+}
+export function dateBound(lex,sort,value,test){
+  const day=boundDay(lex,sort,value,test);
+  return day&&dateLiteral(day,value);
+}
+
+// A unary date predicate may itself be exactly one cutoff. Keep its
+// link as the predicate, and take both the date and the inclusion of
+// the endpoint from its definition. No inference from the name.
+export function dateRestriction(lex,test){
+  if(test.args.length!==1)return;
+  const row=lex.lookup(test.call[1]);
+  if(row.coverage||row.clauses?.length!==1)return;
+  const [[variable,sort]]=row.roles,[clause]=row.clauses;
+  const [kind,op,left,right]=clause.body;
+  if(clause.witnesses.length||kind!=='compare'||left[0]!=='role'||left[1]!==variable||
+     right[0]!=='value')return;
+  const day=calendarText(boundDay(lex,sort,right[1],op));
+  if(!day)return;
+  const sign=test.op==='not'?{'<':'≥','≤':'>','>':'≤','≥':'<'}[op]:op;
+  return {'<':'לפני '+day,'≤':'לא יאוחר מ־'+day,'=':'ב־'+day,
+    '≥':'ב־'+day+' או לאחר מכן','>':'אחרי '+day}[sign];
 }
 
 export function literal(x,text){
@@ -91,7 +117,7 @@ function calendarComparison(x,subject,lex,refs){
   const scaled=form('mul',[year,literal(base.right,'')],{source:base.source,cell:true});
   return compare(x,date,form('monthDay',[day,' ',scaled],{source:right.source}),ops);
 }
-export function comparison(x,refs,lex,aggregate,calendarDay){
+export function comparison(x,refs,lex,aggregate,calendarDay,agreement){
   const {left,right}=x;
   function quantity(q){
     if(q.op==='count'||q.op==='sum')return aggregate(q);
@@ -146,7 +172,7 @@ export function comparison(x,refs,lex,aggregate,calendarDay){
       return compare(x,subject(left),quantity(right),years);
     }
     const amount=quantityName(lex.sort(left.sort));
-    const female=!amount&&lex.noun(left.sort,refs[left.slot],false)?.agreement==='f';
+    const female=agreement?agreement==='f':!amount&&lex.noun(left.sort,refs[left.slot],false)?.agreement==='f';
     const words=female?{'<':'קטנה מ־','≤':'אינה עולה על ','=':'היא ','≥':'היא לפחות ','>':'גדולה מ־'}:
       {'<':'קטן מ־','≤':'אינו עולה על ','=':'הוא ','≥':'הוא לפחות ','>':'גדול מ־'};
     const bound=right.op==='value'?literal(right,'<bdi dir="ltr">'+esc(lex.digits(left.sort,right.value))+'</bdi>'):

@@ -3,13 +3,13 @@ import {occurrence,template,labelled,conclusion} from './atom.js';
 import {declarations} from './declarations.js';
 import {distinctIntroductions,subjectPlan} from './subjects.mjs';
 import {vocabulary} from './vocabulary.js';
-import {boundedValue,tablePlan,membership,description,eventDate,eventRange} from './plan.js';
+import {boundedValue,tablePlan,membership,description,eventDate,eventRange,dependencies,valueBinding} from './plan.js';
 import {describe,describeValue} from './descriptions.js';
-import {dateBound,limits,literal,comparison} from './measurements.js';
+import {bounds,dateBound,dateRestriction,limits,literal,comparison} from './measurements.js';
 import {inflect,classify,identityWords,fieldForm} from './inflection.js';
 import {fieldNoun,quantityName} from './fields.js';
 import {form, html, matchesClause, cue} from './layout.js';
-import {participant,prose,eventWords,namedTest,roleLabel,timeNames,quantityNames,pluralNoun} from './prose.js';
+import {participant,prose,eventWords,namedTest,roleLabel,timeNames,quantityNames,pluralNoun,valuePhrase} from './prose.js';
 
 const spaced = s => s.replaceAll('_',' ').replace(/([א-ת])([0-9]{4})(?![0-9])/gu,'$1 $2');
 
@@ -62,8 +62,9 @@ export function lexicon(doc,dict={},analyzeKeys) {
   }
   const single=(id,slot)=>keys?.forRelation(id).find(f=>f.value===slot);
   const unique=(id,slot)=>keys?.forRelation(id).find(f=>f.value===slot&&f.total);
+  const determines=keys&&dependencies(symbols.lookup,single);
   return {...symbols,types,sort,noun,proper,digits,calendar,yearSpan,orderedDay,temporal,countNoun,duration,single,unique,
-    prose:dict.prose===true};
+    determines,prose:dict.prose===true};
 }
 
 // Only negate a finite verb directly when its scope is unambiguous.
@@ -419,7 +420,7 @@ function realize(r,lex,plan,{conditionOnly=false,labelledTypes=new Set(),table=n
   }
   // A time argument may be expressed by the surrounding interval. Use the
   // selected vocabulary first, then try a timed verb in the shared grammar.
-  function during(x,slot,denied=false,{range=false,modifier=false,heading}={}){
+  function during(x,slot,denied=false,{range=false,modifier=false}={}){
     if((x.op!=='call'&&!(modifier&&x.op==='not'))||x.slots.includes(null)||
        x.slots.filter(i=>i===slot).length!==1)return null;
     if(lex.prose&&!word(x)){
@@ -434,11 +435,6 @@ function realize(r,lex,plan,{conditionOnly=false,labelledTypes=new Set(),table=n
        !pattern.literals.at(-2).endsWith(' '))return null;
     const implicit=pattern.order.at(-1);
     if(x.slots[implicit]!==slot)return null;
-    // A heading can name the sole context of an event (e.g. the
-    // estate). Keep the complete tuple on its link, including the time.
-    if(heading&&!modifier&&!denied&&entry.contextEvent&&r.roles.length===1&&
-       x.slots.length===2&&x.slots[1]===slot&&x.slots[0]===0)
-      return mark(x,entry.contextEvent,'event');
     const words=fill(x,pattern);
     if(!words||!simple(words.parts))return null;
     words.implicit=implicit;
@@ -613,6 +609,77 @@ function realize(r,lex,plan,{conditionOnly=false,labelledTypes=new Set(),table=n
     return pieces.length===1?pieces[0]:form('and',[pieces[0],cue(' וכן '),pieces[1]]);
   }
 
+  // Give the binding a noun phrase and use it as the subject of its
+  // tests. Keep the source call in the conjunction: a failed lookup
+  // cannot satisfy it. In particular, do not negate a partial lookup.
+  function fieldAssertion(tree,b,heading){
+    if(!lex.prose||!lex.determines)return;
+    const field=valueBinding(tree,b,lex.determines);
+    if(!field)return;
+    const {source,position,tests,slot}=field;
+    if(word(source)?.nominal)return;
+    // A verb already supplies its own subject. Attach the bounds to
+    // the event itself, without first turning it back into a noun.
+    if(lex.temporal(b.sort)){
+      const range=bounds(tests,role,lex);
+      const event=range?.dated&&during(source,slot);
+      if(event){
+        event.origin.introduces=position;
+        return {content:form('relative',[event,' ',...sequence(range.predicates,cue(' ו'))]),
+          rangeAnchor:range.predicates[0].parts.at(-1)};
+      }
+    }
+    const args=source.args.map(q=>participant(lex,q.sort,argument(q)));
+    const inHeading=heading&&r.roles.length===1&&source.slots.includes(0);
+    const [first]=tests;
+    const adverb=args[position].time&&tests.length===1&&first.op==='call'&&
+      !dateRestriction(lex,first)&&during(first,slot,false,{modifier:true});
+    const label=valuePhrase(lex.term(source.call[1]),args,position,{inHeading,adverb});
+    if(!label)return;
+    const parts=[];
+    let rangeAnchor;
+    for(const test of tests){
+      if(adverb){parts.push(adverb);continue}
+      if(test.op==='compare'){
+        const phrase=comparison(test,refs,lex,aggregate,calendarDay,label.agreement);
+        const left=phrase.parts[0];
+        if(left.kind!=='role'||left.slot!==slot)return;
+        // Retain the operand and inspector, sharing its spoken subject.
+        phrase.parts[0]=role(slot);
+        phrase.parts[1]='';
+        if(test.right.op==='value')rangeAnchor??=phrase.parts.at(-1);
+        parts.push(phrase);
+        continue;
+      }
+      const cutoff=args[position].time&&dateRestriction(lex,test);
+      if(cutoff){
+        const words={parts:['חל '+cutoff,{position:0,text:''}],implicit:0,separator:''};
+        parts.push(signed(test,mark(test,words,'relative')));
+        continue;
+      }
+      if(test.op==='not'&&!lex.unique(source.call[1],position))return;
+      let atom=verb(test,{relative:true})??classification(test,{implicit:true});
+      if(atom){
+        if(test.slots[atom.origin.syntax.subject]!==slot)return;
+        atom.origin.wording.kind='relative';
+      }else{
+        if(test.args.length!==1||word(test)||test.op!=='call')return;
+        const target=participant(lex,b.sort,types[slot]);
+        const phrase=prose(lex.term(test.call[1]),[target]);
+        if(phrase?.parts[0]?.position!==0||phrase.parts[0].text!==target.definite||
+           phrase.parts[1]!==' '||!simple(phrase.parts))return;
+        const parts=[{position:0,text:''},...phrase.parts.slice(2)];
+        atom=mark(test,{parts,implicit:0,separator:''},'relative');
+      }
+      parts.push(signed(test,atom));
+    }
+    const head=mark(source,label.words,'field');
+    head.origin.introduces=position;
+    head.origin.anchor=true;
+    const content=form('relative',[head,' ',...sequence(parts,cue(' ו'))]);
+    return {content,rangeAnchor};
+  }
+
   // The first link asserts the event, so a missing event still
   // fails the condition. The second restricts its time. A negative
   // test stays attached to the date, never to the event itself.
@@ -621,10 +688,10 @@ function realize(r,lex,plan,{conditionOnly=false,labelledTypes=new Set(),table=n
     const pair=eventDate(tree,b);
     if(!pair)return;
     const {event,test}=pair;
-    const lead=during(event,b.slot,false,{heading:subject});
+    const lead=during(event,b.slot);
     if(!lead)return;
     const deny=test.op==='not', position=test.slots.indexOf(b.slot);
-    const when=word(test)?.[deny?'negativeWhen':'when'];
+    const when=word(test)?.[deny?'negativeWhen':'when']??dateRestriction(lex,test);
     let modifier,link=' ';
     if(test.slots.length===1&&when){
       modifier=mark(test,{parts:[when,{position,text:''}],implicit:position,separator:''},'relative');
@@ -648,7 +715,7 @@ function realize(r,lex,plan,{conditionOnly=false,labelledTypes=new Set(),table=n
     const {event,first,bounds}=span;
     const at=event.slots.indexOf(b.slot);
     if(event.args.some((q,i)=>i!==at&&lex.temporal(q.sort)))return null;
-    let atom=during(event,b.slot,denied,{range:true,heading:b.scope==='witness'&&subject});
+    let atom=during(event,b.slot,denied,{range:true});
     // Keep opaque names intact. The bound supplies the final time
     // field, while the other arguments keep their declared order.
     if(!atom&&!word(event)&&at===event.args.length-1){
@@ -690,6 +757,8 @@ function realize(r,lex,plan,{conditionOnly=false,labelledTypes=new Set(),table=n
       const range={...bind([timed.body]),rangeAnchor:timed.rangeAnchor};
       return negative?form('not',[range]):range;
     }
+    const field=exists&&!continuation&&!negative&&fieldAssertion(x.body,x.binding);
+    if(field?.rangeAnchor)return {...bind([field.content]),rangeAnchor:field.rangeAnchor};
     const bound=exists&&!continuation&&boundedValue(x.body,slot);
     const bounded=bound&&describeValue(bound,language);
     const subject=exists&&!continuation&&description(x.body,x.binding);
@@ -961,6 +1030,8 @@ function realize(r,lex,plan,{conditionOnly=false,labelledTypes=new Set(),table=n
       if(dated)return {...wrap(start,form('witness',[dated],{slot})),witnessSlot:slot};
       const timed=timedEvent(tree,bindings[slot],false);
       if(timed)return {...wrap(start,form('witness',[timed.body],{slot})),witnessSlot:slot};
+      const field=fieldAssertion(tree,bindings[slot],subject);
+      if(field)return {...wrap(start,form('witness',[field.content],{slot})),witnessSlot:slot};
     }
     const d=relativeSubject(plan);
     const relative=d&&describe(d,language,true);
