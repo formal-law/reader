@@ -314,3 +314,27 @@ const dateWords={prose:true,calendar:['תאריך'],frames:{תאריך:{words:{
 const fieldLex=lexicon({inputs:[posted,effective],relations:[lookupDate]},dateWords,
   ()=>({forRelation:id=>id===posted.name?[{value:1,total:false}]:[]}));
 assert.match(strip(definition(lookupDate,fieldLex,()=>1).text),/ביום המסירה של הבקשה ההסדר חל/);
+
+// A comparison to another date can carry the same field. Under a
+// negation of the entire interval, absence must still be an answer.
+function relativeDate({negative=false,operator='≤',key=true}={}){
+  const body=['and',call(posted.name,app,reference),cmp(reference,operator,date)];
+  const quantified=['some',...reference,body];
+  const row={name:'check',roles:[app,date],clauses:[{witnesses:[],
+    body:negative?['not',quantified]:quantified}]};
+  const lx=lexicon({inputs:[posted],relations:[row]},dateWords,key?
+    ()=>({forRelation:id=>id===posted.name?[{value:1,total:false}]:[]}):undefined);
+  const plan=sentence(row,lx);
+  assert(matchesClause(plan,row.clauses[0]));
+  const origins=[],markers=[];
+  const output=definition(row,lx,(n,e,o)=>origins.push(o),p=>markers.push(p));
+  assert(markers.some(p=>p.kind==='some'&&p.source===quantified));
+  assert(markers.some(p=>p.kind==='compare'&&p.source===body[2]));
+  return {kind:origins[0].wording.kind,text:strip(output.text)};
+}
+assert.equal(relativeDate().kind,'field');
+assert.match(relativeDate().text,/יום המסירה של הבקשה אינו מאוחר/);
+assert.match(relativeDate({operator:'<'}).text,/יום המסירה של הבקשה קודם/);
+assert.notEqual(relativeDate({negative:true}).kind,'field');
+assert.notEqual(relativeDate({key:false}).kind,'field');
+console.log('Named date fields, relative endpoints and negated intervals passed.');

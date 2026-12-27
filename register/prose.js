@@ -679,7 +679,7 @@ const boundaries=set('תחילת סוף תום');
 // Name the value only after the planner establishes dependence. A
 // recognisable noun can supply a construct ("date of …", "number of …").
 // Otherwise keep the label intact, separate from its typed arguments.
-export function valuePhrase(term,fields,position,{inHeading,adverb}){
+export function valuePhrase(term,fields,position,{inHeading,adverb,allowOpaque}){
   const field=fields[position];
   const keys=fields.map((p,i)=>({...p,position:i})).filter(p=>p.position!==position);
   if(keys.length>2||new Set(keys.map(p=>p.type)).size!==keys.length)return;
@@ -707,9 +707,11 @@ export function valuePhrase(term,fields,position,{inHeading,adverb}){
     }
     // Productive action-noun patterns such as ktiva and hafkada.
     else if(!second&&!active.has(first)&&!passive.has(first)&&
-        (events.has(first)||occurrences.has(first)||/^(?:[א-ת]{2}י[א-ת]ה|ה[א-ת]{3}ה)$/u.test(first)))
+        (events.has(first)||occurrences.has(first)||/^(?:[א-ת]{2}י[א-ת]ה|ה[א-ת]{3}ה)$/u.test(first))){
       label=unit+' ה'+first;
-    else if(!second&&['נולד','נולדה'].includes(first))label=unit+' הלידה';
+      if(single&&!inHeading&&!single.actor&&!single.document)
+        return result([lead(label)+' לעניין ',token(single,single.definite)],agreement);
+    }else if(!second&&['נולד','נולדה'].includes(first))label=unit+' הלידה';
   }else if(field.numeric){
     agreement=['כמות','עלות','הכנסה'].includes(first)?'f':'m';
     if(!multiple.test(term)){
@@ -733,7 +735,7 @@ export function valuePhrase(term,fields,position,{inHeading,adverb}){
       return result(['ה'+stem+' ',token(single,single.prep('ב'))],agreement);
   }
   if(!label){
-    if(!field.known||field.constant||field.type.includes(' '))return;
+    if(!allowOpaque||!field.known||field.constant||field.type.includes(' '))return;
     label=quantityName(field.type)||'ה'+field.type;
     agreement=quantityName(field.type)?'m':field.g;
     qualifier=' לפי ״'+term+'״';

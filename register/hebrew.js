@@ -612,7 +612,7 @@ function realize(r,lex,plan,{conditionOnly=false,labelledTypes=new Set(),table=n
   // Give the binding a noun phrase and use it as the subject of its
   // tests. Keep the source call in the conjunction: a failed lookup
   // cannot satisfy it. In particular, do not negate a partial lookup.
-  function fieldAssertion(tree,b,heading){
+  function fieldAssertion(tree,b,{heading,allowOpaque=true}={}){
     if(!lex.prose||!lex.determines)return;
     const field=valueBinding(tree,b,lex.determines);
     if(!field)return;
@@ -634,7 +634,7 @@ function realize(r,lex,plan,{conditionOnly=false,labelledTypes=new Set(),table=n
     const [first]=tests;
     const adverb=args[position].time&&tests.length===1&&first.op==='call'&&
       !dateRestriction(lex,first)&&during(first,slot,false,{modifier:true});
-    const label=valuePhrase(lex.term(source.call[1]),args,position,{inHeading,adverb});
+    const label=valuePhrase(lex.term(source.call[1]),args,position,{inHeading,adverb,allowOpaque});
     if(!label)return;
     const parts=[];
     let rangeAnchor;
@@ -647,7 +647,7 @@ function realize(r,lex,plan,{conditionOnly=false,labelledTypes=new Set(),table=n
         // Retain the operand and inspector, sharing its spoken subject.
         phrase.parts[0]=role(slot);
         phrase.parts[1]='';
-        if(test.right.op==='value')rangeAnchor??=phrase.parts.at(-1);
+        if(['value','role'].includes(test.right.op))rangeAnchor??=phrase.parts.at(-1);
         parts.push(phrase);
         continue;
       }
@@ -716,6 +716,12 @@ function realize(r,lex,plan,{conditionOnly=false,labelledTypes=new Set(),table=n
     const at=event.slots.indexOf(b.slot);
     if(event.args.some((q,i)=>i!==at&&lex.temporal(q.sort)))return null;
     let atom=during(event,b.slot,denied,{range:true});
+    // Prefer a named field to a generic event when the endpoint is
+    // another role. A negated interval still denies the whole event.
+    if(!atom&&first&&!denied&&!word(event)){
+      const field=fieldAssertion(body,b,{allowOpaque:false});
+      if(field?.rangeAnchor)return {body:field.content,rangeAnchor:field.rangeAnchor};
+    }
     // Keep opaque names intact. The bound supplies the final time
     // field, while the other arguments keep their declared order.
     if(!atom&&!word(event)&&at===event.args.length-1){
@@ -1030,7 +1036,7 @@ function realize(r,lex,plan,{conditionOnly=false,labelledTypes=new Set(),table=n
       if(dated)return {...wrap(start,form('witness',[dated],{slot})),witnessSlot:slot};
       const timed=timedEvent(tree,bindings[slot],false);
       if(timed)return {...wrap(start,form('witness',[timed.body],{slot})),witnessSlot:slot};
-      const field=fieldAssertion(tree,bindings[slot],subject);
+      const field=fieldAssertion(tree,bindings[slot],{heading:subject});
       if(field)return {...wrap(start,form('witness',[field.content],{slot})),witnessSlot:slot};
     }
     const d=relativeSubject(plan);
