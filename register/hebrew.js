@@ -8,7 +8,7 @@ import {describe,describeValue} from './descriptions.js';
 import {dateBound,limits,literal,comparison} from './measurements.js';
 import {inflect,classify,identityWords,fieldForm} from './inflection.js';
 import {form, html, matchesClause, cue} from './layout.js';
-import {participant,prose,namedTest,roleLabel,timeNames,quantityNames,pluralNoun} from './prose.js';
+import {participant,prose,eventWords,namedTest,roleLabel,timeNames,quantityNames,pluralNoun} from './prose.js';
 
 const spaced = s => s.replaceAll('_',' ').replace(/([א-ת])([0-9]{4})(?![0-9])/gu,'$1 $2');
 
@@ -209,6 +209,22 @@ function renderGroups(groups,register,annotate){
   };
 }
 
+// In a reading view the uninflected name stands above the definition as
+// its own title. Give the top-level test a lead of its own. Only the outer
+// condition can supply that lead. A witness, proviso or negation between
+// the title and a list must keep its scope.
+function underTitle(clause){
+  const [opening,body,...rest]=clause.parts;
+  if(clause.complete||!body||typeof opening!=='string')return clause;
+  const group=body?.parts?.[0]?.indicator;
+  if(!rest.length&&opening.endsWith('אם ')&&['and','or'].includes(body?.kind)&&group===intro(body.kind)){
+    const lead=body.kind==='and'?'התנאים המצטברים':'די באחד מאלה';
+    return {...clause,parts:[opening.slice(0,-3),{...body,parts:[cue(lead),...body.parts.slice(1)]}]};
+  }
+  const lead=opening.replace(/^(לעניין .*?, )?אם /u,'$1הכלל חל אם ');
+  return {...clause,parts:[lead,body,...rest]};
+}
+
 // Coverage governs the use of the whole definition. When it fails the
 // provider answers for that particular tuple. Conjoining it to the body
 // would silently replace the provider's answer with a negative.
@@ -226,7 +242,11 @@ export function definition(r,lex,register,annotate,options){
   }
   const conclusions=!!options?.conclusions&&!r.coverage;
   const groups=checkedGroups(head,lex,{...options,conclusions});
-  const clause=groups?null:checkedSentence(head,lex,conclusions);
+  let clause=groups?null:checkedSentence(head,lex,conclusions);
+  if(options?.topics&&clause&&!r.coverage&&!clause.conclusion&&!lex.statement(r.name)){
+    clause=underTitle(clause);
+    if(!matchesClause(clause,r.clauses[0]))return null;
+  }
   if(!groups&&!clause)return null;
   return {
     conclusion:groups?.conclusion??clause?.conclusion,
@@ -257,6 +277,14 @@ function realize(r,lex,plan,{conditionOnly=false,labelledTypes=new Set(),table=n
   const times=lex.prose&&!conditionOnly&&timeNames(types,bindings);
   const counts=lex.prose&&!conditionOnly?quantityNames(plan,lex):null;
   const introduction=slot=>name(times?.introductions?.get(slot)??refs[slot]);
+  function relativeLink(slot){
+    if(!lex.prose)return ' כך ש';
+    const type=types[slot];
+    if(lex.temporal(bindings[slot].sort))return type==='עת'?' שבה ':' שבו ';
+    if(type==='אדם'||type==='גורם'||type==='צד')return ' שלגביו ';
+    if(type==='חברה'||type==='רשות'||type==='ועדה')return ' שלגביה ';
+    return ' כך ש';
+  }
   const refs=bindings.map(({variable:v},i)=>{
     const labelled=labelledTypes.has(types[i])||separate.has(i);
     const local=fields&&!labelled&&i<r.roles.length&&Object.hasOwn(fields,v)&&fields[v];
@@ -375,11 +403,17 @@ function realize(r,lex,plan,{conditionOnly=false,labelledTypes=new Set(),table=n
       return fieldForm(nounFor(q),request);
     });
   }
-  // A time argument may be expressed by the surrounding interval. Only
-  // events with a declared final adverbial can borrow that introduction.
+  // A time argument may be expressed by the surrounding interval. Use the
+  // selected vocabulary first, then try a timed verb in the shared grammar.
   function during(x,slot,denied=false){
-    if(x.op!=='call'||!word(x)?.event||x.slots.includes(null)||
+    if(x.op!=='call'||x.slots.includes(null)||
        x.slots.filter(i=>i===slot).length!==1)return null;
+    if(lex.prose&&!word(x)){
+      const args=x.args.map(q=>participant(lex,q.sort,argument(q)));
+      const event=eventWords(lex.term(x.call[1]),args,x.slots.indexOf(slot),denied);
+      return event&&simple(event.parts)?mark(x,event,'event'):null;
+    }
+    if(!word(x)?.event)return null;
     const pattern=word(x)[denied?'negativePattern':'pattern'];
     if(!pattern||pattern.requests.at(-1)!=='at'||pattern.literals.at(-1)!==''||
        !pattern.literals.at(-2).endsWith(' '))return null;
@@ -449,7 +483,7 @@ function realize(r,lex,plan,{conditionOnly=false,labelledTypes=new Set(),table=n
     const test=terms.length===1?terms[0]:form('or',sequence(terms,cue(' או '),cue(' או ')));
     const result=form('compare',[role(slot,name(output.subject)),cue(output.feminine?' היא ':' הוא '),
       literal(equality.right,esc(duration))],{value:equality.test,source:equality.source});
-    return form('clause',['אם ',form('and',[test,', ',result])],{bindings});
+    return form('clause',['אם ',form('and',[test,', ',result])],{bindings,complete:true});
   }
   // A sentence about the heading context cannot stand for a witness,
   // a constant or one of two visible contexts of the same sort.
@@ -584,7 +618,7 @@ function realize(r,lex,plan,{conditionOnly=false,labelledTypes=new Set(),table=n
     }else if(bounded){
       parts.push(bounded.content);
     }else{
-      parts.push(introduction(slot),exists?' כך ש':x.body.parts?' ':' מתקיים ש',point(x.body));
+      parts.push(introduction(slot),exists?(continuation?' כך ש':relativeLink(slot)):x.body.parts?' ':' מתקיים ש',point(x.body));
     }
     if(continuation)return bind([cue(chain?', ':' ו'),...parts]);
     if(negative)return form('not',[cue(chain?'אין צירוף של':'אין'),' ',bind(parts)]);
@@ -833,7 +867,7 @@ function realize(r,lex,plan,{conditionOnly=false,labelledTypes=new Set(),table=n
       return wrap(start,point(tree));
     const witnesses=refs.slice(r.roles.length,env.length);
     const binder=witnesses.length?'יש '+join(witnesses.map((_,i)=>introduction(i+r.roles.length)),'ו')+
-      (tree.parts&&witnesses.length===1&&witnesses[0]==='אדם'?' שלגביו ':' כך ש'):'';
+      (witnesses.length===1?tree.parts&&witnesses[0]==='אדם'?' שלגביו ':relativeLink(r.roles.length):' כך ש'):'';
     const contextOnly=r.roles.length===1&&types[0]==='מקרה'&&!separate.has(0)&&lex.statement(r.name);
     const accounted=lex.prose&&r.roles.every((_,i)=>bindings[i].uses.length);
     return wrap((scope&&!conditionOnly&&!subject&&!contextOnly&&!accounted?'לעניין '+scope+', ':'')+start+binder,point(tree));
@@ -870,6 +904,15 @@ function realize(r,lex,plan,{conditionOnly=false,labelledTypes=new Set(),table=n
   const labels=refs.slice(0,r.roles.length);
   const scope=join(labels.map(fieldName),'ו');
   if(!r.roles.length||r.roles.length===1&&labels[0]==='מקרה')return wrap('אם ',point(tree));
+  // A role already named in full in the body needs no second introduction.
+  // In a shared frame an uninflected call may instead inherit its fields
+  // from the introduction: keep it unless every call spells them out.
+  if(lex.prose&&r.roles.every((_,i)=>bindings[i].uses.length)){
+    const body=point(tree);
+    const spelled=t=>t.kind==='call'?t.realized&&t.origin.implicit===undefined:
+      !t.kind||t.parts.every(spelled);
+    if(spelled(body))return wrap('אם ',body);
+  }
   if(!shared&&forms?.actor&&tree.parts){
     const [subject,...others]=labels;
     const about=join(others.map((label,i)=>fieldName(label,i+1)),'ול');

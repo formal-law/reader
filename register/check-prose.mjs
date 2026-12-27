@@ -77,3 +77,44 @@ assert.match(checked.text,/שונה מ־/);
 assert.match(checked.text,/מספר שנות הוותק/);
 const both=read([person,other,years],['and',who,['and',call('שנות_ותק',other,years),comparison]]);
 assert(!both.text.includes('מספר שנות הוותק'));
+
+// A topical heading can introduce a list directly, but the question of
+// whether any or every option is sufficient stays with that outer list.
+function topic(input,body,roles=[person]){
+  const r={name:'topic',roles,clauses:[{body,witnesses:[]}]};
+  const chosen=lexicon({inputs:input,relations:[r]},{prose:true});
+  const result=definition(r,chosen,()=>1,undefined,{conclusions:true,topics:true});
+  return strip(result.text);
+}
+const facts=['תנאי_ראשון','תנאי_שני'].map(name=>({name,roles:[person]}));
+const cases=facts.map(f=>call(f.name,person));
+assert.match(topic(facts,['and',...cases]),/התנאים המצטברים:/);
+assert.match(topic(facts,['or',...cases]),/די באחד מאלה:/);
+assert.doesNotMatch(topic(facts,['not',['and',...cases]]),/התנאים המצטברים:/);
+assert.doesNotMatch(topic([{name:'עד_ארבעים',roles:[person]}],call('עד_ארבעים',person)),/האדם הוא עד/);
+const account=['a','חשבון'];
+const owner={name:'בעל',roles:[account,person]};
+assert.match(topic([owner],['not',call(owner.name,...owner.roles)],owner.roles),/האדם אינו בעל החשבון/);
+
+// A chapter with no authored vocabulary. The time of submission is in
+// the first field; a different field supplies the time of approval.
+const start=['s','מועד'],local=['w','מועד'];
+const eventInputs=[{name:'הגיש',roles:[time,person,app]},{name:'אישר',roles:[app,time,person]}];
+const cmp=(l,op,r)=>['compare',op,ref(l),ref(r)];
+const submit=call('הגיש',start,person,app),approve=call('אישר',app,local,person);
+const checkInterval=(op,otherTime=local)=>{
+  const inner=['and',['and',approve,cmp(otherTime,op,start)],cmp(local,'≤',time)];
+  const body=['and',['and',submit,cmp(start,'≤',time)],['not',['some',...local,inner]]];
+  const rule={name:'חייב_לדווח',roles:[person,app,time],clauses:[{body,witnesses:[start]}]};
+  const lex=lexicon({inputs:eventInputs,relations:[rule]},{prose:true,orderedDays:['מועד']});
+  const seen=[];
+  const phrase=sentence(rule,lex,false,true);
+  assert(matchesClause(phrase,rule.clauses[0]));
+  const rendered=definition(rule,lex,(n,e,o)=>seen.push(o.identities),undefined,{conclusions:true});
+  assert.deepEqual(seen,[[3,0,1],[1,4,0]]);
+  return strip(rendered.text);
+};
+assert.match(checkInterval('≥'),/האדם הגיש את הבקשה.*האדם לא אישר את הבקשה מאותו מועד ועד מועד הבדיקה/);
+assert.doesNotMatch(checkInterval('>'),/כולל שני המועדים/);
+assert.doesNotMatch(checkInterval('≥',time),/כולל שני המועדים/);
+console.log('Heading scope, ambiguity, reversed actors and generic event windows passed.');

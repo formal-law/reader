@@ -119,8 +119,14 @@ by its date and name a duration. An interval needs the same two endpoints
 in all the comparisons. The shorter wording for an inclusive interval
 cannot describe a strict boundary.
 
+Set `topics: true` on `definition` when a bare definition name appears
+as its own title. The sentence introduces a list of cumulative conditions
+or alternatives once. A witness or negation keeps its own introduction.
+An independent result sentence can follow the title directly.
+
 The grammar treats a term with no suitable phrase as a named test.
-Smaller text lists the arguments in declaration order. The rendering
+A single trailing time can accompany the name. Smaller text lists the
+remaining arguments in declaration order. The rendering
 remains a hypothesis about the language. Recovering the original syntax
 cannot certify the interpretation of a word or who did something.
 Run `node register/check-prose.mjs` for examples of both outcomes.
