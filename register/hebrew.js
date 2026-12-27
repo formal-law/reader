@@ -3,7 +3,7 @@ import {occurrence,template,labelled,conclusion} from './atom.js';
 import {declarations} from './declarations.js';
 import {distinctIntroductions,subjectPlan} from './subjects.mjs';
 import {vocabulary} from './vocabulary.js';
-import {boundedValue,tablePlan,membership,description,eventRange} from './plan.js';
+import {boundedValue,tablePlan,membership,description,eventDate,eventRange} from './plan.js';
 import {describe,describeValue} from './descriptions.js';
 import {dateBound,limits,literal,comparison} from './measurements.js';
 import {inflect,classify,identityWords,fieldForm} from './inflection.js';
@@ -419,26 +419,32 @@ function realize(r,lex,plan,{conditionOnly=false,labelledTypes=new Set(),table=n
   }
   // A time argument may be expressed by the surrounding interval. Use the
   // selected vocabulary first, then try a timed verb in the shared grammar.
-  function during(x,slot,denied=false,range=false){
-    if(x.op!=='call'||x.slots.includes(null)||
+  function during(x,slot,denied=false,{range=false,modifier=false,heading}={}){
+    if((x.op!=='call'&&!(modifier&&x.op==='not'))||x.slots.includes(null)||
        x.slots.filter(i=>i===slot).length!==1)return null;
     if(lex.prose&&!word(x)){
       const args=x.args.map(q=>participant(lex,q.sort,argument(q)));
       const event=eventWords(lex.term(x.call[1]),args,x.slots.indexOf(slot),denied,range);
-      return event&&simple(event.parts)?mark(x,event,'event'):null;
+      return event&&simple(event.parts)?mark(x,event,modifier?'relative':'event'):null;
     }
-    if(!word(x)?.event)return null;
-    const pattern=word(x)[denied?'negativePattern':'pattern'];
+    const entry=word(x);
+    if(!entry||!modifier&&!entry.event)return null;
+    const pattern=entry[denied?'negativePattern':'pattern'];
     if(!pattern||pattern.requests.at(-1)!=='at'||pattern.literals.at(-1)!==''||
        !pattern.literals.at(-2).endsWith(' '))return null;
     const implicit=pattern.order.at(-1);
     if(x.slots[implicit]!==slot)return null;
+    // A heading can name the sole context of an event (e.g. the
+    // estate). Keep the complete tuple on its link, including the time.
+    if(heading&&!modifier&&!denied&&entry.contextEvent&&r.roles.length===1&&
+       x.slots.length===2&&x.slots[1]===slot&&x.slots[0]===0)
+      return mark(x,entry.contextEvent,'event');
     const words=fill(x,pattern);
     if(!words||!simple(words.parts))return null;
     words.implicit=implicit;
     words.parts.at(-2).text='';
     words.parts[words.parts.length-3]=words.parts.at(-3).trimEnd();
-    return mark(x,words,'event');
+    return mark(x,words,modifier?'relative':'event');
   }
 
   // A choice of a starting event, a cutoff and the absence of an event
@@ -607,6 +613,31 @@ function realize(r,lex,plan,{conditionOnly=false,labelledTypes=new Set(),table=n
     return pieces.length===1?pieces[0]:form('and',[pieces[0],cue(' וכן '),pieces[1]]);
   }
 
+  // The first link asserts the event, so a missing event still
+  // fails the condition. The second restricts its time. A negative
+  // test stays attached to the date, never to the event itself.
+  function datedAssertion(tree,b){
+    if(!lex.prose||!lex.temporal(b.sort))return;
+    const pair=eventDate(tree,b);
+    if(!pair)return;
+    const {event,test}=pair;
+    const lead=during(event,b.slot,false,{heading:subject});
+    if(!lead)return;
+    const deny=test.op==='not', position=test.slots.indexOf(b.slot);
+    const when=word(test)?.[deny?'negativeWhen':'when'];
+    let modifier,link=' ';
+    if(test.slots.length===1&&when){
+      modifier=mark(test,{parts:[when,{position,text:''}],implicit:position,separator:''},'relative');
+    }else{
+      modifier=during(test,b.slot,deny,{modifier:true});
+      if(!modifier)return;
+      link=types[b.slot]==='עת'?' בעת שבה ':' במועד שבו ';
+    }
+    lead.origin.anchor=true;
+    lead.origin.introduces=event.slots.indexOf(b.slot);
+    return form('relative',[lead,link,signed(test,modifier)]);
+  }
+
   // An existential event and its comparisons form one assertion. A
   // negated existential denies that event in the whole interval, not
   // just at one of its endpoints. Never move through another quantifier.
@@ -617,7 +648,7 @@ function realize(r,lex,plan,{conditionOnly=false,labelledTypes=new Set(),table=n
     const {event,first,bounds}=span;
     const at=event.slots.indexOf(b.slot);
     if(event.args.some((q,i)=>i!==at&&lex.temporal(q.sort)))return null;
-    let atom=during(event,b.slot,denied,true);
+    let atom=during(event,b.slot,denied,{range:true,heading:b.scope==='witness'&&subject});
     // Keep opaque names intact. The bound supplies the final time
     // field, while the other arguments keep their declared order.
     if(!atom&&!word(event)&&at===event.args.length-1){
@@ -926,6 +957,8 @@ function realize(r,lex,plan,{conditionOnly=false,labelledTypes=new Set(),table=n
     }
     if(clause.witnesses.length===1&&r.roles.every((_,i)=>bindings[i].uses.length)){
       const slot=r.roles.length;
+      const dated=datedAssertion(tree,bindings[slot]);
+      if(dated)return {...wrap(start,form('witness',[dated],{slot})),witnessSlot:slot};
       const timed=timedEvent(tree,bindings[slot],false);
       if(timed)return {...wrap(start,form('witness',[timed.body],{slot})),witnessSlot:slot};
     }

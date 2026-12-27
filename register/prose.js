@@ -530,13 +530,30 @@ export function prose(term,arguments_,deny=false){
   return null;
 }
 
+const datedActivities=new Map([
+  ['דיון','נערך'],['ישיבה','התקיימה'],['פעולה','נעשתה'],['מעשה','נעשה'],
+  ['אירוע','התרחש'],['בחירות','נערכו'],['הצבעה','נערכה'],['עסקה','נעשתה']
+]);
+
 // The linked predicate supplies a complete assertion. Only its one
 // designated time adverb can be expressed by the surrounding bounds.
 // A date used as the value of a measurement is not an adverb.
 export function eventWords(term,args,position,deny,range=false){
   const field=args[position];
-  if(!field?.time||field.constant||args.filter(p=>p.time).length!==1||
-     !range&&!active.has(term)&&!passive.has(term))return null;
+  if(!field?.time||field.constant||args.filter(p=>p.time).length!==1)return null;
+  // "Date of the hearing" names the hearing, and the time variable
+  // supplies its date. Require an exact match with the other argument.
+  if(!range&&args.length===2){
+    const item=args[1-position];
+    const [head,noun,...extra]=term.split(' ');
+    const event=datedActivities.get(item.type);
+    if(event&&!item.constant&&!extra.length&&['מועד','יום','זמן','תאריך'].includes(head)&&
+       (!noun||noun===item.type||noun===item.definite)){
+      const parts=[{position:1-position,text:item.definite},deny?' לא ':' ',event,{position,text:''}];
+      return {parts,separator:'',implicit:position};
+    }
+  }
+  if(!range&&!active.has(term)&&!passive.has(term))return null;
   const phrase=prose(term,args,deny);
   if(phrase?.timeAdverb===position&&phrase.parts.at(-1)?.position===position&&phrase.parts.at(-2)===' '&&
      (!deny||phrase.parts.some(x=>typeof x==='string'&&/(^| )(לא|אין)( |$)/u.test(x)))){

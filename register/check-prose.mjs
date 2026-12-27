@@ -216,3 +216,42 @@ const dateLex=lexicon({inputs:[],relations:[dateRule]},{...dates,prose:true});
 const arithmetic=[];
 definition(dateRule,dateLex,()=>1,piece=>arithmetic.push(piece.source));
 assert(arithmetic.includes(annual.clause.body[3][1]));
+
+// A local date connects the event to its restriction. It need not
+// exist independently or be unique. Retain both calls, even when the
+// date is the first field of the event and not pronounced separately.
+const rulesAt=[...eventInputs,{name:'valid',roles:[time]}];
+const validAt=t=>call('valid',t);
+const temporalWords={frames:{מועד:{words:{valid:{
+  when:'ביום התחילה או לאחריו',negativeWhen:'לפני יום התחילה',
+  pattern:'ההסדר חל {1:at}',negativePattern:'ההסדר אינו חל {1:at}'
+}}}}};
+const dated=(body,roles=[person,app],dict=temporalWords)=>
+  example(roles,rulesAt,body,dict,[start]);
+const dateTest=validAt(start);
+const after=dated(['and',submit,dateTest]);
+const before=dated(['and',submit,['not',dateTest]]);
+assert.match(after.text,/האדם הגיש את הבקשה ביום התחילה או לאחריו/);
+assert.match(before.text,/האדם הגיש את הבקשה לפני יום התחילה/);
+assert.deepEqual(after.refs.map(o=>o.identities),[[2,0,1],[2]]);
+assert.equal(before.refs[1].negative,true);
+assert.deepEqual(after.refs[1].describedBy,[{key:1,position:0}]);
+assert(!matchesClause(after.plan,before.clause));
+const attached=structuredClone(after.plan);
+const event=attached.parts.at(-1).parts[0].parts[0];
+event.origin.introduces=1;
+assert(!matchesClause(attached,after.clause));
+for(const changed of [
+  dated(['or',submit,dateTest]),
+  dated(['and',['not',submit],dateTest]),
+  dated(['and',submit,validAt(time)],[person,app,time]),
+  dated(['and',['and',submit,dateTest],cmp(start,'<',time)],[person,app,time])
+])assert(!changed.refs.some(o=>o.anchor));
+const withoutAdverb={frames:{מועד:{words:{valid:{
+  pattern:'ההסדר חל {1:at}',negativePattern:'ההסדר אינו חל {1:at}'
+}}}}};
+const meeting=['conference','ישיבה'];
+const atMeeting=example([meeting],[{name:'מועד_הישיבה',roles:[meeting,time]},...rulesAt],
+  ['and',call('מועד_הישיבה',meeting,start),['not',dateTest]],withoutAdverb,[start]);
+assert.match(atMeeting.text,/הישיבה התקיימה במועד שבו ההסדר אינו חל/);
+console.log('Event dates keep their original tests, polarity and binding identity.');

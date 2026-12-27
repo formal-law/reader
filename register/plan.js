@@ -136,6 +136,18 @@ export function sharedFrame(rule,lookup,{subsets=false}={}){
   return plan&&(plan.frame==='shared'||(subsets&&plan.frame==='subset'))?plan.tree:null;
 }
 
+// An event may introduce the time consumed by the next predicate.
+// This is a join on one local binding, not an assumption that the event
+// has a date in every record. Never cross a choice or a negated event.
+export function eventDate(tree,binding){
+  if(tree.op!=='and'||tree.parts.length!==2||binding.uses.length!==2)return null;
+  const [event,test]=tree.parts;
+  if(event.op!=='call'||!test.call||!['call','not'].includes(test.op))return null;
+  const {slot}=binding;
+  if([event,test].some(t=>t.slots.includes(null)||t.slots.filter(i=>i===slot).length!==1))return null;
+  return {event,test};
+}
+
 // A time may be spoken as a range only when the range and a single
 // positive event account for *all* uses of that binding. Keep the order
 // and the two original operands of every bound, even for "a <= t".
