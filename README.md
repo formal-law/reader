@@ -109,6 +109,22 @@ existential structure. The annotation on the noun includes the assumption
 index so the host can offer a direct link. Absent this analysis or if only
 an upper bound is available, the indefinite reading remains.
 
+### Hebrew prose for unannotated declarations
+
+Enable `prose: true` in the Hebrew vocabulary to use `register/prose.js`.
+Authored words have priority. The additional grammar considers the printed
+name, the types of the arguments, their positions and polarity. It can
+identify the request and the applicant in either order, qualify an event
+by its date and name a duration. An interval needs the same two endpoints
+in all the comparisons. The shorter wording for an inclusive interval
+cannot describe a strict boundary.
+
+The grammar treats a term with no suitable phrase as a named test.
+Smaller text lists the arguments in declaration order. The rendering
+remains a hypothesis about the language. Recovering the original syntax
+cannot certify the interpretation of a word or who did something.
+Run `node register/check-prose.mjs` for examples of both outcomes.
+
 ### Agreement and argument order
 
 A verb entry says which declared field supplies its grammatical subject.

@@ -34,7 +34,7 @@ export function occurrence(node,wording,plan,references){
     origin.mentions[p.position]=p.text;
     return argument(p);
   });
-  return form('call',nodes,{...fields,realized:true,separator});
+  return form('call',nodes,{...fields,realized:true,separator,detailFrom:wording.detailFrom});
 }
 
 // Each placeholder names a declared field or gives a one-based index.

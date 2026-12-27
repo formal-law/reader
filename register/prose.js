@@ -1,0 +1,473 @@
+// Optional, compositional Hebrew for declarations without an authored
+// sentence. The predicate and its arguments are data. A frame must account
+// for every argument, including literals, before it can be printed.
+const set=words=>new Set(words.trim().split(/\s+/u));
+const people=set(`אדם איש עובד שופט עוסק מנהל מפקח מפקד חייל שוטר מבוטח בעלים קטין נציג חבר מועמד מבקש משיב תובע נתבע
+  חייב זכאי נותן מקבל מעסיק לקוח צרכן מנהיג אזרח רופא מציע עובד_מדינה בעל_רישיון`);
+const actors=set(`גורם צד גוף תאגיד מוסד בנק עסק מבטח ספק שר רשם ועד בעל_תפקיד ארגון עמותה מעביד שותף נושה ועדה רשות
+  מועצה חברה ממשלה עירייה קופה לשכה מפעיל שותפות בית_משפט בית_דין מפעל מנהלה מדינה`);
+const contexts=set(`העסקה התקשרות משמרת הגשה בחינה ביטוח הסדר פרויקט הפרה ביקורת אירוע בקשה הליך תיק מפגש ישיבה מקרה
+  עסקה דיון בחירות עניין נסיבות מסגרת תכנית פרשה בדיקה מצב שלב מערכת תחרות תקופה ישוב מקום אזור עיסוק
+  עבודה מסלול שוק הקשר מצב_דברים ערעור ארוע שירות`);
+const documents=set(`טופס בקשה תביעה מסמך הצעה החלטה אישור צו דוח הודעה הסכם נתון פנייה ערר ערעור הצהרה מסמכים רישיון
+  היתר תקנה דרישה תעודה רישום תלונה תצהיר חשבון תכנית שטר דו״ח חוות_דעת ערובה הכרזה`);
+const feminine=set(`חנות מתנה ריבית הכרזה תרופה תרומה עדות דירה ישות תכנית כהונה הרשאה חובה רשימה הודעה פנייה ישות שומה שנה לשכה מועמדת קופה החלטה דירה עבירה הפרה הוראה
+  תרופה בדיקה פעולה שאלה תוצאה תוספת דרישה חברה ועדה ממשלה עירייה ישיבה רשות מדינה הסכמה תקנה תקופה
+  הצהרה תעודה בקשה תביעה הצעה הטבה שותפות תגובה תרומה הגבלה תלונה עסקה עילה ראיה בעלות אחריות זכות
+  סמכות עבודה כמות הצבעה הרשעה שעה פקודה המלצה משרה סיבה ערובה תובענה מכירה בחינה מועצה הכנסה פגיעה
+  תבנית לשון חקירה הנחה התראה`);
+const plural=set('אנשים טובין מקרקעין נתונים פרטים מספרים שירותים כספים נכסים ימים חודשים תנאים עובדים חברים מסמכים חומרים שקלים');
+const pluralF=set('תקנות בחירות שנים שעות נסיבות זכויות הוראות הוצאות ראיות');
+const numbering=set(`מספר מספרי מניין מספרים ערך כמות סכום שיעור גיל מחיר אחוז אחוזים שקלים משקל כסף חודש חודשים שנים
+  ימים שעות דקות עמוד שורה פרט`);
+const explicitActor=set(`הנאמן הממונה הלקוח השר שר הממשלה הוועדה הרשות המנהל המדינה המועצה הכנסת המפקח בית נשיא הרשם המוסד
+  בעל רשם המעסיק הזכאי הזוכה תובע כל מי אדם הספק המבקש התובע הנאשם העובד המעביד השופט יושב התאגיד הגוף
+  החברה הורים צד ביתו הארגון הצרכן חבר הורה ביתֿהמשפט`);
+const multiple=/(^| )(או|וגם|וכן|אם|אלא|למעט|ובלבד|למרות|אף על פי|ככל ש)( |$)/u;
+const classifiers=set(`מנהל בעל נציג חבר עובד מעסיק שוטר מבטח נאמן הורה יורש קרוב אחראי מפקח נושא יושב שופט מורה פקיד משרת
+  עורך שותף מנוי מתווך רשם שר נשיא ראש תושב אזרח תאגיד קצין חייל רופא רוקח חתום משכיר רשות ספק סגן
+  לקוח סוכן עוסק מפעיל סוחר בעלים מועמד מבקש שומר קבלן יבואן משווק יצרן מוכר נהג עד רוכש נישום משקיע
+  מקצוע מפקד סוהר מוטב מעביד נושה לווה מלווה קטין בגיר נכה מטפל קונה שוכר`);
+const states=set(`כשיר פסול זכאי פטור חייב רשאי מוסמך מנוע רשום מורשה תושב קטין פעיל מוכר מוגן מועסק מבוטח נדרש שותף
+  אחראי כפוף עובד מתגורר מקבל מועמד מחזיק נתון משלם משתתף נחשב עוסק נמצא חבר נהנה יושב מייצג מכהן עובר
+  עונה עומד נושא מחויב מבקש זקוק מתאים זכאית רשאית חייבת מוסמכת נדרשת אחראית מחזיקה פטורה רשומים
+  חייבים רשאים פטורים`);
+const property=set(`טעונה טעון הנדרש נדרשה בתוקף אפשרי אפשרית אסור אסורה מוקדם מאוחר מותר מותרים אסורים מוכר זכאי מותנית
+  מיידי בטל בטלה ראשי מנהלי משמעתי פלילי ציבורי ציבורית חיוני חיונית חדש חדשה זר זרה רשמי רשמית שיפוטי
+  מורשה משותפת משותף תקף תקפה תקפים תקפות חוקי חוקית כדין תקין תקינה מותרת קיים קיימת קיימים קיימות
+  פתוח פתוחה סגור סגורה פעיל פעילה מיוחד מיוחדת זמני זמנית נדרש נדרשת זמין זמינה פסול פסולה פגום פגומה
+  חסר חסרה פרטי פרטית ממשלתי ממשלתית מקומי מקומית מוסמך מוסמכת מחייב מחייבת מותנה מתאים מתאימה מספיק
+  מספיקה מוכרת רשום רשומה מוגן מוגנת נוגע נוגעת משכר כלול כלולה חל חלה חלים חלות חלוט חלוטה טעונים
+  טעונות נכלל נכללת נחשב נחשבת עומד עומדת בכתב לפנֵי לפני לאחר ללא בדרך בידי בעניין לפי בהתאם בניגוד
+  בתנאים בסמכות בתחום במסגרת במקום בתוך תחת על לשם לצורך לגבי עקב בעת בשל במועד`);
+const passive=set(`נחתם נחתמה נחתמו הוגש הוגשה הוגשו ניתן ניתנה ניתנו בוטל בוטלה בוטלו הוצא הוצאה הוצאו נמסר נמסרה
+  נמסרו נקבע נקבעה נקבעו נערך נערכה נערכו פורסם פורסמה פורסמו אושר אושרה אושרו הוחלט הוקם הוקמה נשלח
+  נשלחה נשלחו הופקד הופקדה נדחה נדחתה התקיים התקיימה התקיימו הסתיים הסתיימה הסתיימו נרשם נרשמה נרשמו
+  נעשה נעשתה נעשו הושלם הושלמה בוצע בוצעה בוצעו נתקבל נתקבלה התקבל התקבלה הופר הופרה שולם שולמה הותר
+  הותרה התחיל התחילה הועבר הועברה הוצג הוצגה הונפק הונפקה פקע פקעה הוגבל הוגבלה נפתח נפתחה הוטל הוטלה
+  נסגר נסגרה נדון נדונה הופסק הופסקה הומצא הומצאה הוסכם`);
+const active=set(`הגיש ביקש דרש שילם ביצע עשה חתם אישר הצהיר שלח נתן מסר קיבל הודיע הסכים קבע רכש הוכיח הורה בחר הועסק
+  פעל הפקיד העביר פנה ויתר סירב חדל עבד פוטר הועבר נפטר מת נולד פרש התפטר הורשע הודה הוזמן התייצב נכח
+  השתתף מונה נבחר כיהן יצא נכנס פתח סיים עבר החזיק שירת הביע התנגד מילא קיים קרא רשם גילה החליט מינה
+  יזם חזר הציע הפר שימש חויב הוסמך נפגע`);
+const present=set(`חייב רשאי זכאי פטור כשיר פסול מוסמך נדרש מורשה מחזיק משתתף משלם מבצע עושה נותן מנהל מגיש מבקש עובד
+  נוהג נושא מכהן רשאית חייבת זכאית פטורה מוסמכת`);
+// A label for a document may classify that document. It does not
+// classify an unrelated location, official or decision in the same book.
+const kinds={
+  פעולה:set('עסקת שימוש רכישה מכירה העברה התקשרות פעולה הגשת פרסום מסירת תשלום בחירה קבלת ביצוע מתן'),
+  מעשה:set('עבירה עבירת הפרת שימוש רכישה מכירה העברה פרסום ביצוע מסירת קבלת פעולה'),
+  מסמך:set('תעודה הסכם חוזה צו היתר אישור רישיון רשיון הודעה הצהרה טופס תצהיר בקשה'),
+  פורום:set('בית ועדה ערכאה'),גוף:set('בית מוסד תאגיד מועצה ועדה רשות משרד חברה'),
+  מוסד:set('בית גוף רשות חברה תאגיד'),חיקוק:set('חוק פקודה תקנה תקנות צו'),
+  הליך:set('דיון ערעור עתירה תביעה ערר בקשה'),נכס:set('מקרקעין מיטלטלין קרקע דירה רכב מבנה'),
+  פריט:set('מוצר חומר ציוד מכשיר'),מקום:set('אתר מבנה שטח שטח_ציבורי אזור בית')
+};
+const following=set(`על לפי לפני לאחר לאחריה בידי בתוך בלי ללא עד רק כבר מכוח בהתאם באמצעות במסגרת ביום כאשר תוך עקב בעת
+  לצורך בשל לשם אצל כדין שלא מעל מתחת יותר פחות כל בין ביחס בהסכמת בקשר בניגוד`);
+const otherNoun=set('בית בעל בעלי בקשה ביטול בחירה בדיקה ביקורת ביצוע בקשת בקשות בכלי');
+const suffix=word=>!word||following.has(word)||/^ב[א-ת]{2,}$/u.test(word)&&!otherNoun.has(word);
+function agrees(field,word){
+  if(word==='כדין'||word==='בכתב'||word==='בתוקף'||word==='לפי')return true;
+  if(word.endsWith('ות'))return field.g==='fp';
+  if(word==='קיים'||word==='קיימים')return field.g===(word==='קיים'?'m':'mp');
+  if(word.endsWith('ים'))return field.g==='mp';
+  if(word==='משרת'||word==='נחת'||word==='מת')return field.g==='m';
+  return field.g===(/[הת]$/u.test(word)?'f':'m');
+}
+const places=set('בפני לפני לפי לאחר בהתאם בעקבות מחוץ בניגוד בתוך בעת בידי בתחום בכפוף לקראת באישור במקום במסגרת מכוח');
+const neutral=set('החוק הדין הפרק ההסכם ההיתר ההוראה ההחלטה הפטור התיקון התנאי האיסור הכלל הפקודה הסעיף תקנות ההליך');
+const modals=set('חובה איסור פטור זכות סמכות אפשרות רשות היתר זכאות חובת איסורו חבות חזקת תקופת תוקף מועד יום סכום שיעור תנאי');
+// In these nominal expressions the register names an event, a test
+// or a legal effect. Keep the whole complement together. In particular,
+// an approval is not recast as a duty to obtain approval.
+const exist=set(`אישור היתר רישיון רשיון הסכם הסכמה הסכמת סמכות זכות זכאות חבות חובה פטור בקשה בקשת זיקה ראיה עילה
+  עילת ערר ערעור דרישה דרישת הצהרה הצהרת הודעה הודעת החלטה החלטת מינוי הוראה הוראת צו טענה שאלה הליך
+  הצעה הצעת תלונה התחייבות המלצה המלצת חשש יסוד צורך עניין מניעה עיכוב חריג הצדקה ייצוג ביטוח תכנית
+  הסדר מנגנון תיעוד ערובה חוות הסמכה כתב תעודה תעודת תביעה תביעת קשר ניגוד רוב תמיכה`);
+const duties=set('חובת איסור חבות חיוב אחריות חזקת פטור חובה הגבלת תחולת');
+const occurrences=set(`הפרה הפרת הפסקת ביטול דיווח פרסום העברה התייעצות תשלום מסירה שינוי רכישה מכירה דיון הצבעה פנייה
+  פקיעת הגשה מסירת הגשת משלוח קבלת קיום שימוש חתימה חתימת הפעלת הארכה הארכת`);
+const participle=set(`חל חלה יש אין נדרש נדרשת דרוש דרושה הותר הותרה מותר אסור נקבע התקיים התקיימה הוגשה התקבלה הופסק ניתן
+  נשלחה נמסרה נשלח הוגש הוחלט פורסם פורסמה`);
+const copula={m:'הוא',f:'היא',mp:'הם',fp:'הן'};
+const negative={m:'אינו',f:'אינה',mp:'אינם',fp:'אינן'};
+const temporal=set('מועד תאריך רגע זמן יום עת');
+const ordinary=set(`חנות בית ספר מתקן מתנדב כלי תעודה מוצר סניף עסק משלוח מבנה בעלות מוסד תוצאה רישום נזק ריבית מתנה עבודה כלי אמצעי הודעה חוב חברה משקה פורום רישיון מסמך כלל ענף מתקן מיתקן שירות זיכיון מפגש חומר שכר עסק מוסד קנס קרקע ספינה שטר
+  מכתב בן קרוב נכס עניין הוראה חוק דין בעלות שדה שטח חלק מבנה עובד מוצר משרד מסלול חפץ מטען משלוח שופט
+  חיקוק מקור שינוי פרט תיקון חברה מערכה מרכז מען מקום זכות פרסום פסק_דין מעבר בדיקה סעיף רכב תשלום
+  מינוי מעשה פעולה עבודה אירוע עבירה הפרה החלטה תנאי צו רישום כסף מס תפקיד משרה חוב מקרה חבר תחום
+  קבוצה תוצאה`);
+const roleNames=set(`עובד מעסיק מנהל מבקש מוכר קונה משכיר שוכר זכאי חייב נושה נותן מקבל משלם תובע נתבע שולח משיב נמען
+  מציע מוסר נציג הורה ילד נפגע נהג מפקח פונה לקוח ספק עוסק עמית משקיע מטפל מעביד שוטר קצין נשיא מפעיל
+  שופט שר בעלים רופא מבוטח בנק ועדה שלוח לווה מלווה מועמד רשם סוכן קבלן עד ממונה צרכן`);
+
+// A descriptive field name can identify a participant; a variable letter
+// or the type of a different participant cannot. Never merge two names.
+export function roleLabel(type,variable){
+  if((people.has(type)||actors.has(type))&&roleNames.has(variable)&&variable!==type)return variable;
+  return null;
+}
+
+export function participant(lex,sort,label,constant=false){
+  const type=lex.sort(sort),key=type.replaceAll(' ','_');
+  const typed=label===type;
+  const proper=constant||!typed;
+  const g=lex.noun(sort,type,false)?.agreement??(feminine.has(key)?'f':plural.has(key)?'mp':pluralF.has(key)?'fp':'m');
+  const person=people.has(key),actor=person||actors.has(key);
+  const time=temporal.has(type)&&lex.temporal(sort);
+  const known=actor||time||contexts.has(key)||documents.has(key)||ordinary.has(key)||numbering.has(key)||
+    feminine.has(key)||plural.has(key)||pluralF.has(key)||lex.noun(sort,type,false);
+  const definite=proper?label:type.includes(' ')?type:'ה'+(type==='ועדה'?'וועדה':type);
+  const prep=p=>{
+    if(p==='')return definite;
+    if(p==='ב'||p==='ל'||p==='כ'){
+      if(constant)return p+label;
+      if(typed)return p+(type==='ועדה'?'וועדה':type);
+      if(label.startsWith('ה')&&roleNames.has(label.slice(1)))return p+label.slice(1);
+      return p+label;
+    }
+    return p+(p==='מ'?'':' ')+definite;
+  };
+  return {sort,type,key,actor,person,constant,known:!!known,typed,g,time,definite,prep,
+    numeric:numbering.has(key),context:contexts.has(key),document:documents.has(key)};
+}
+
+// Explicit valencies. A lone person is not always an agent. In particular
+// a second person, an unnamed recipient or an unexpected object prevents
+// a direct transitive reading.
+const transitive={
+  הגיש:['את','בקשה תביעה מסמך הצעה דוח ערעור הודעה ערר תלונה טופס השגה תצהיר פנייה דרישה'],
+  מסר:['את','הודעה מסמך מידע הצהרה דוח אישור נכס פריט נתונים תשובה'],
+  קיבל:['את','בקשה מסמך רישיון היתר הודעה הסכמה תשלום אישור נכס מידע סכום צו פיצוי החלטה'],
+  שילם:['את','חוב תשלום קנס סכום אגרה מס תמורה שכר מחיר'],
+  ביצע:['את','פעולה מעשה עבירה הפרה עבודה עסקה בדיקה שירות'],
+  עשה:['את','פעולה מעשה עסקה שימוש'],
+  אישר:['את','מסמך מינוי החלטה בקשה פעולה עסקה הצעה הסכם תקנה צו תכנית'],
+  הפר:['את','הוראה התחייבות חובה הסכם חוזה צו תנאי'],
+  נתן:['את','הסכמה אישור הודעה צו הוראה רישיון היתר שירות החלטה'],
+  חתם:['על','מסמך בקשה הצהרה דוח חוזה הסכם תעודה שטר צו'],
+  השתתף:['ב','ישיבה הצבעה הליך דיון בחירות מפגש תחרות'],
+  נכח:['ב','ישיבה דיון מפגש הצבעה'],
+  הסכים:['ל','הצעה החלטה מינוי פעולה הסכם הסדר'],
+  מחזיק:['ב','נכס רכב מסמך פריט רישיון היתר מקרקעין טובין מניה מניות'],
+  בעלים:['של','נכס רכב מקרקעין מקום מוצר חשבון עסק'],
+  חבר:['ב','גוף מועצה ועדה מוסד תאגיד חברה'],
+  מנהל:['את','עסק מפעל מוסד חברה חשבון הליך'],
+  עובד:['ב','עסק מפעל מוסד חברה תאגיד גוף משרד'],
+  זכאי:['ל','קצבה גמלה הטבה פיצוי תשלום פטור זכות'],
+  חייב:['ב','תשלום חוב מס אגרה פיצוי פיצויים']
+};
+for(const row of Object.values(transitive))row[1]=set(row[1]);
+
+function token(p,text){return {position:p.position,text};}
+function words(parts,kind='grammar'){
+  return {parts,separator:'',kind};
+}
+
+function enumerate(fields,prep){
+  return fields.flatMap((p,i)=>[i===0?'':i===fields.length-1?' ו':', ',token(p,p.prep(prep))]);
+}
+
+function adverb(time){
+  if(!time)return [];
+  return [' ',token(time,time.typed?(time.g==='f'?'באותה ':'באותו ')+time.type:time.prep('ב'))];
+}
+
+// Build from the resolved reading of a symbol, never the source citation.
+// Syntax that could make an embedded "or" a connective remains a named
+// test. No inferred reading overrides a supplied vocabulary entry.
+export function prose(term,arguments_,deny=false){
+  if(!arguments_.length||!term||/[{}()"״׳]|\d{3,}/u.test(term))return null;
+  const all=arguments_.map((a,position)=>({...a,position}));
+  const times=all.filter(p=>p.time);
+  const time=times.length===1&&!times[0].constant?times[0]:null;
+  const fields=all.filter(p=>p!==time);
+  // Restore common construct-state articles without splitting opaque
+  // identifiers into guessed words.
+  term=term.replace(/(^| )שר (בטחון לאומי|הגנה על הסביבה|ביטחון|בטחון|משפטים|אוצר|תחבורה|תיירות|חקלאות|חינוך|כלכלה|פנים|חוץ|משטרה|בריאות|רווחה|עבודה|תקשורת)(?= |$)/u,'$1שר ה$2');
+  const [first,second,...rest]=term.split(' ');
+  const one=fields.length===1?fields[0]:null;
+  const verb=(actor,t,past=false)=>[token(actor,actor.definite),' ',
+    deny?(past?'לא ':negative[actor.g]+' '):'',t];
+  const finish=parts=>words([...parts,...adverb(time)]);
+  const positive=parts=>deny?null:finish(parts);
+  const actors=fields.filter(p=>p.actor);
+  const actor=actors.length===1?actors[0]:null;
+  const context=fields.filter(p=>p!==actor);
+  if(!first||/(^| )(בעניין|לעניין|לפני|לפי|אחרי|עד|מאת|בעקבות|לשם|טרם|מעל|ללא|בפני|במסגרת|בשל|בידי|הוא|של|את|בנוגע|לתקופת)$/u.test(term)||term.length>90||fields.some(p=>p.constant)&&first!=='סוג')return null;
+  // When the role itself is named by the predicate it supplies the
+  // subject or complement. Keep the original order of all other words.
+  if(!deny&&fields.length===2&&!multiple.test(term)){
+    if(first==='סוג'&&second&&!rest.length){
+      const subject=fields.find(p=>!p.constant&&(p.type===second||p.definite===second));
+      const value=fields.find(p=>p!==subject);
+      if(subject&&value.type.startsWith('סוג '))return finish(['סוג ',token(subject,subject.definite),' הוא ',token(value,value.definite)]);
+    }
+    const [a,b]=fields;
+    for(const [main,other] of [[a,b],[b,a]]){
+      if(!main.known||!other.known||main.type===other.type||main.constant||other.constant)continue;
+      if(first===main.type&&second==='ב'+other.type&&!rest.length)
+        return finish([token(main,main.definite),' ',token(other,other.prep('ב'))]);
+      if(first===main.type&&second==='של'&&rest.length===1&&rest[0]===other.type)
+        return finish([token(main,main.definite),' ',token(other,other.prep('של'))]);
+    }
+  }
+  if(one?.person&&!one.constant&&first.startsWith('ה')&&classifiers.has(first.slice(1))&&!second&&one.definite!==first)
+    return finish([token(one,one.definite),' ',deny?negative[one.g]:copula[one.g],' ',term]);
+  if(one&&!one.constant&&one.known&&!one.numeric&&!one.actor&&!one.time){
+    // A noun repeated in its own description is a classification,
+    // not a pair of references to two things of the same type.
+    if(first===one.type&&second&&!rest.length&&!suffix(second)&&!passive.has(second)&&!active.has(second)&&
+        !property.has(second)&&!states.has(second)&&!modals.has(second)&&
+        ['חנות','עסק','גוף','מוסד','אזור','רכב','מוצר','הליך','מסמך','צו','תעודה','פריט','נכס','נייר','חשבון','מקום'].includes(one.type))
+      return finish([token(one,one.definite),' ',deny?negative[one.g]:copula[one.g],' ',term]);
+    if(neutral.has(first)&&['חל','חלה','חלים','חלות'].includes(second)&&!rest.length)
+      return finish([first,' ',deny?'לא ':'',second,' ',token(one,one.prep('על'))]);
+    if(first===one.type&&second&&suffix(second)&&!multiple.test(term))
+      return positive([token(one,one.definite),' ',[second,...rest].join(' ')]);
+    if(places.has(first)&&second&&['פעולה','מעשה','עסקה','מינוי','הצבעה','רכישה','שימוש'].includes(one.type)&&!multiple.test(term))
+      return finish([...verb(one,one.g==='f'?'נעשתה':'נעשה',true),' ',term]);
+    if(Object.hasOwn(kinds,one.type)&&kinds[one.type].has(first)&&one.type!==first&&(!second||!property.has(second)&&!passive.has(second)&&!states.has(second))&&!multiple.test(term)){
+      return finish([token(one,one.definite),' ',deny?negative[one.g]:copula[one.g],' ',term]);
+    }
+  }
+  if(multiple.test(term))return null;
+
+  // A date or a measurement is an argument, not punctuation at the end
+  // of a condition. The term must name the matching kind of quantity.
+  const unit=first==='שכר'||first==='שטח'||first==='אורך'||first==='גיל'||first==='מספר'||first==='מניין'||first==='סכום'||first==='שיעור'||
+    first==='עלות'||first==='גובה'||first==='שווי'||first==='כמות'||first==='משך';
+  if(unit&&fields.filter(p=>p.numeric).length===1&&fields.length<=2){
+    const amount=fields.find(p=>p.numeric),other=fields.find(p=>p!==amount);
+    if(!other||!other.numeric&&other.known){
+      if(!other&&(fields[0].type===term||fields[0].definite===term))return null;
+      const same=other&&!rest.length&&(second===other.type||second===other.definite);
+      const label=same?first:term===first&&other?'ה'+first:term;
+      const vp=first==='כמות'||first==='עלות'?'היא':'הוא';
+      const spec=other?[same?' ':' של ',token(other,other.definite)]:[];
+      return finish([label,...spec,' ',deny?(vp==='היא'?'אינה':'אינו'):vp,' ',token(amount,amount.definite)]);
+    }
+  }
+  if(time&&['מועד','יום','תאריך'].includes(first)&&second&&fields.length<=1&&!deny&&
+     !['בתוך','לפני','אחרי','חל','עד','קובע','אחר','תחילה','ראשון','אחרון','קודם'].includes(second)){
+    const qualifier=one?(second===one.type||second==='ה'+one.type?
+      [first+' ',token(one,one.definite),rest.length?' '+rest.join(' '):'']:
+      [term+' של ',token(one,one.definite)]):[term];
+    return words([...qualifier,' הוא ',token(time,time.definite)]);
+  }
+  if(time&&!fields.length){
+    if(passive.has(first)||active.has(first)||first==='חל'||first==='חלה'||first==='יש'||first==='אין'||
+       first==='נדרש'||first==='נדרשת'||first==='ניתן'||property.has(second))
+      return positive([term]);
+    if(first==='לפני'||first==='לאחר'||first==='אחרי'||first==='בתוך'||first==='עד')
+      return deny?null:words([token(time,time.definite),' חל '+term]);
+  }
+  if(one&&!one.constant&&one.known&&!one.time){
+    if(first===one.type||first===one.definite){
+      if(second&&(property.has(second)&&agrees(one,second)||one.actor&&(states.has(second)||active.has(second))||passive.has(second)&&agrees(one,second)||second==='הוא'||second==='היא'))
+        return positive([token(one,one.definite),' ',[second,...rest].join(' ')]);
+    }
+    const female=one.g==='f';
+    if(passive.has(first)&&!one.actor&&!one.numeric&&first!=='הוחלט'&&
+       (first.endsWith('ה')?female:first.endsWith('ו')?one.g.length===2:one.g==='m')&&
+       suffix(second))
+      return finish(verb(one,term,true));
+    if((property.has(first)&&suffix(second)||one.actor&&states.has(first)&&first!==one.type)&&!one.numeric&&!one.time&&
+       agrees(one,first)&&first!=='במועד'&&
+       (!second||!explicitActor.has(second))&&
+       !(second&&modals.has(first)&&!second.startsWith('ל'))&&
+       !['לפי','לפני','לאחר','בתוך','על','בעת','לשם','עקב','לגבי','בשל','ללא'].includes(first)){
+      return finish(verb(one,term));
+    }
+    if(one.actor&&one.g==='m'&&active.has(first)&&(!second||!explicitActor.has(second)))
+      return finish(verb(one,term,true));
+    if((one.person||['גורם','צד'].includes(one.type))&&!states.has(first)&&classifiers.has(first)&&first!==one.type&&
+       (!second||!['לא','או','לפי','אינו','לאחר','את'].includes(second))){
+      return finish([token(one,one.definite),' ',deny?negative[one.g]:copula[one.g],' ',term]);
+    }
+  }
+
+  if(actor&&!actor.constant&&actor.g==='m'&&context.length===1&&!second&&Object.hasOwn(transitive,first)){
+    const [prep,objects]=transitive[first],item=context[0];
+    if(objects.has(item.key))return finish([...verb(actor,term,active.has(first)),' ',token(item,item.prep(prep))]);
+  }
+  if(actor&&!actor.constant&&actor.g==='m'&&context.length===1&&context[0].known&&second&&
+     !rest.length&&(second===context[0].type||second===context[0].definite)&&Object.hasOwn(transitive,first)){
+    const [prep,objects]=transitive[first],item=context[0];
+    if(objects.has(item.key))return finish([...verb(actor,first,active.has(first)),' ',token(item,item.prep(prep))]);
+  }
+  if(actor&&!actor.constant&&actor.g==='m'&&context.length===1&&context[0].type==='ישיבה'&&second==='בישיבה'&&!rest.length){
+    if(first==='חבר'||first==='משתתף'||first==='נכח')
+      return finish([...verb(actor,first,active.has(first)),' ',token(context[0],context[0].prep('ב'))]);
+  }
+  if(actor&&!actor.constant&&(!second||!explicitActor.has(second))&&context.length<=2&&
+     context.every(p=>!p.constant&&p.known&&!p.time&&!p.numeric)&&!deny){
+    const scope=context.length?[' בנוגע ',...enumerate(context,'ל')]:[];
+    if(['רשאי','חייב','זכאי','מוסמך','פטור','רשאית','חייבת','זכאית','מוסמכת','פטורה'].includes(first)&&
+       second&&/^[למב]/u.test(second)&&agrees(actor,first))
+      return finish([...verb(actor,term),...scope]);
+    if((first==='חובה'||first==='אסור'||first==='מותר')&&second?.startsWith('ל'))
+      return finish([first,' ',token(actor,actor.prep(first==='חובה'?'על':'ל')),' ',[second,...rest].join(' '),...scope]);
+    if((active.has(first)||present.has(first))&&actor.g==='m'&&second&&context.length===1&&context[0].context)
+      return finish([...verb(actor,term,active.has(first)),' ',token(context[0],context[0].prep('ב')+(context[0].type==='עניין'?' הנדון':''))]);
+  }
+
+  if(actor&&actor.person&&context.length===1&&context[0].context&&classifiers.has(first)&&!second&&first!==actor.type)
+    return finish([token(actor,actor.definite),' ',deny?negative[actor.g]:copula[actor.g],' ',term,' ',token(context[0],context[0].prep('ב'))]);
+
+  // Independent nominal facts may also be scoped by a subject matter
+  // and an instant. Do not assign any one participant an unstated duty.
+  const scoped=fields.length<=3&&fields.every(p=>!p.constant&&!p.numeric&&!p.time&&p.known)&&
+    new Set(fields.map(p=>p.type)).size===fields.length;
+  if(scoped){
+    const topic=!fields.length?[]:one?.type==='עניין'?[' ',token(one,one.prep('ב')+' הנדון')]:
+      one?.context?[' ',token(one,one.prep('ב'))]:[' בנוגע ',...enumerate(fields,'ל')];
+    if(second&&duties.has(first)&&!property.has(second)&&!passive.has(second)&&!active.has(second)&&
+       !['תחולת','חזקת'].includes(first)){
+      const f=['חובת','חובה','אחריות','חבות','הגבלת'].includes(first);
+      return finish([deny?(f?'לא חלה ':'לא חל '):(f?'חלה ':'חל '),term,...topic]);
+    }
+    if(second&&exist.has(first)&&!states.has(second)&&!passive.has(second)&&!active.has(second)&&
+       !['או','עם','לא','של','אין','את','הוא','היא','יש'].includes(second)&&
+       !['הסכמה','אישור','היתר','צו','הסכם','בקשה','הודעה','החלטה','זכות','הוראה','תשלום','הליך','מינוי','מקום','תביעה','תכנית'].includes(one?.type)&&
+       !fields.some(p=>term.includes(p.type)))return finish([deny?'אין ':'יש ',term,...topic]);
+    if(occurrences.has(first)&&second&&!property.has(second)&&!active.has(second)&&!passive.has(second)&&
+       !fields.some(p=>term.includes(p.type))&&!['הפרה','קיום'].includes(first)){
+      const participle=first==='פרסום'||first==='דיווח'||first==='תשלום'||first==='שינוי'||first==='ביטול'?'בוצע ':
+        first==='דיון'?'נערך ':first==='התייעצות'||first==='הצבעה'?'התקיימה ':'בוצעה ';
+      return finish([deny?'לא ':'',participle,term,...topic]);
+    }
+    if(second&&!deny&&(participle.has(first)&&!suffix(second)||
+       (explicitActor.has(first)||neutral.has(first))&&(states.has(second)||active.has(second)||property.has(second)))&&
+       !fields.some(p=>first===p.type||first===p.definite||second===p.type||second===p.definite))
+      return finish([term,...topic]);
+  }
+  // A context is not a grammatical agent. Keep an independent sentence
+  // intact, e.g. "the minister approved …", and say where it applies.
+  if(!deny&&fields.length&&fields.length<=2&&fields.every(p=>p.context)&&
+     (explicitActor.has(first)&&second&&(active.has(second)||present.has(second)||states.has(second))||
+     ['יש','אין','ניתן','נדרשת','חל','חלה','אסור','מותר'].includes(first)&&second))
+    return finish([...enumerate(fields,'ב'),' ',term]);
+  return null;
+}
+
+// If there is no valency for this relation, preserve its name as a named
+// test, with its participants in declaration order. In particular never
+// promote the first of two people to the agent of a verb here.
+export function namedTest(term,arguments_,deny,standalone){
+  const args=arguments_.map((a,position)=>({...a,position}));
+  const name='״'+term+'״';
+  const label=deny?'התנאי '+name+' אינו מתקיים':standalone?'מתקיים התנאי '+name:multiple.test(term)?name:term;
+  // A last resort is an explicit list of participants following the
+  // name, visually separated from the words of the predicate.
+  return {...words([label,' · ',...enumerate(args,'')],'identifier'),detailFrom:1};
+}
+
+// Use a reference date consistently across the heading and its subordinate
+// tests. A local day is not necessarily different from the reference day.
+const events=set(`לידה פרישה תשלום מינוי רישום התחלה תחילה סיום בדיקה הגשה מסירה הוצאה אישור פתיחה ביטול פרסום פקיעה
+  חתימה העברה הודעה החלטה אירוע מעשה פנייה שינוי פעולה קבלה עסקה`);
+export function timeNames(types,bindings){
+  const refs=new Map(),introductions=new Map();
+  for(const type of new Set(types.filter(t=>temporal.has(t)))){
+    const group=bindings.filter(b=>types[b.slot]===type);
+    const heads=group.filter(b=>b.scope==='head');
+    if(heads.length!==1||group.length<2)continue;
+    const day=type==='תאריך'||type==='יום';
+    if(day&&types.some(t=>t!==type&&(t==='יום'||t==='תאריך')))continue;
+    const noun=day?'יום':type==='עת'?'עת':type==='רגע'?'רגע':'מועד';
+    const title=b=>events.has(b.variable)?noun+' ה'+b.variable:null;
+    const head=heads[0];
+    refs.set(head.slot,title(head)??noun+' הייחוס');
+    for(const b of group){
+      if(b===head)continue;
+      const named=title(b);
+      if(named&&named!==refs.get(head.slot)&&group.filter(e=>title(e)===named).length===1){
+        refs.set(b.slot,named);
+        introductions.set(b.slot,noun+' '+b.variable);
+      }else if(group.length===2&&['some','witness'].includes(b.scope)){
+        refs.set(b.slot,noun+(type==='עת'?' זו':' זה'));
+        introductions.set(b.slot,noun+(type==='עת'?' מסוימת':' מסוים'));
+      }
+    }
+  }
+  return {refs,introductions};
+}
+
+const periods={שנות:'שנים',חודשי:'חודשים',ימי:'ימים',שעות:'שעות',דקות:'דקות'};
+const plurals={אדם:'האנשים',צד:'הצדדים',מקרה:'המקרים',גורם:'הגורמים',גוף:'הגופים',
+  הליך:'ההליכים',מקום:'המקומות',עובד:'העובדים',חבר:'החברים',מעשה:'המעשים',
+  בקשה:'הבקשות',פעולה:'הפעולות',הפרה:'ההפרות',מסמך:'המסמכים',עסקה:'העסקאות',
+  אירוע:'האירועים',תאריך:'התאריכים',מועד:'המועדים',רגע:'הרגעים',שנה:'השנים',
+  יום:'הימים',חודש:'החודשים',נכס:'הנכסים',פריט:'הפריטים',החלטה:'ההחלטות',
+  הצבעה:'ההצבעות',רשות:'הרשויות',קול:'הקולות',עבירה:'העבירות',תיק:'התיקים'};
+export const pluralNoun=type=>Object.hasOwn(plurals,type)&&plurals[type];
+
+// The lexical part names what is measured. Only the source supplies
+// the signs and the numbers. Every participant except the value remains
+// in the same order, including a constant or a repeated field.
+export function measure(term,fields){
+  if(multiple.test(term)||/[()״]/u.test(term))return;
+  const args=fields.slice(0,-1).map((p,position)=>({...p,position}));
+  const last=fields.at(-1);
+  if(!args.length||args.some(p=>p.constant))return;
+  const [first,...words]=term.split(' ');
+  let unit=null,label=term;
+  if(last.numeric&&words.length&&Object.hasOwn(periods,first)){
+    label=words.join(' ').replace(/^וותק/u,'ותק');
+    unit=periods[first];
+  }else if(!last.time&&(!last.numeric||!['מספר','סכום','גובה','שיעור','כמות','מחיר','שווי','משך','מניין'].includes(first)))return;
+  else if(last.time&&!['תאריך','יום','מועד','תחילת','תום'].includes(first))return;
+  const parts=[{position:args.length,text:''},...enumerate(args,'ל'),' ',label];
+  return {unit,phrase:{parts,implicit:args.length,separator:''}};
+}
+
+// Give a generic numeric field a descriptive name from a single positive
+// measurement in this ground. A comparison alone cannot tell us its unit.
+// Do not borrow a description from inside a choice, negation or quantifier.
+const numericFields=set('מספרי מספר מספרים מניין כמות ערך');
+const units={חודשי:'חודשי',ימי:'ימי',שנות:'שנות',דקות:'דקות',שעות:'שעות'};
+const quantityHeads=set('גיל מספר גובה סכום שיעור שכר כמות עלות מחיר משקל אורך רוחב שטח שווי מניין משך');
+function measuredName(term){
+  const [first,second,...rest]=term.split(' ');
+  if(multiple.test(term)||/[()״0-9]/u.test(term))return;
+  if(first==='גיל')return 'הגיל'+(second?' '+[second,...rest].join(' '):'');
+  if(!second)return;
+  if(Object.hasOwn(units,first)&&!suffix(second)){
+    const noun=second==='ותק'?'וותק':second;
+    return 'מספר '+units[first]+' '+(noun.startsWith('ה')?noun:'ה'+noun);
+  }
+  if(['שנים','חודשים','ימים'].includes(first)&&second.startsWith('מ')&&second.length>2&&!rest.length&&/^מ(ה|פרסום|הגשה|מתן|קבלה|השלמה|סיום|תחילת|לידה|קבלת|מסירה|תום)/u.test(second))
+    return 'מספר ה'+first+' שחלפו '+(second==='מהשלמה'?'מההשלמה':second);
+  if(quantityHeads.has(first)&&!rest.length&&second.startsWith('ה'))return term;
+}
+
+export function quantityNames(plan,lex){
+  const proposals=new Map(),claimed=new Set(),conflict=new Set();
+  if(plan.tree.op!=='and')return proposals;
+  for(const x of plan.tree.parts){
+    if(x.op!=='call'||x.args.length<2||x.slots.includes(null)||lex.word(x.call[1]))continue;
+    const {sort,slot}=x.args.at(-1);
+    if(!numericFields.has(sort)||plan.bindings[slot].scope!=='head')continue;
+    const label=measuredName(lex.term(x.call[1]));
+    if(!label)continue;
+    if(claimed.has(label))conflict.add(label);
+    claimed.add(label);
+    proposals.set(slot,label);
+  }
+  // A number that two calls describe may have two unrelated meanings.
+  // Require a single naming occurrence, followed only by comparisons.
+  function mentions(x,slot){
+    if(x.slots)return x.slots.filter(i=>i===slot).length;
+    if(x.parts)return x.parts.reduce((n,t)=>n+mentions(t,slot),0);
+    if(x.body&&(x.op==='not'||x.op==='some'||x.op==='every'))return mentions(x.body,slot);
+    if(x.op==='compare'&&x.left.op==='role'&&x.right.op==='value')return 0;
+    return Infinity;
+  }
+  for(const [slot,label] of proposals){
+    if(conflict.has(label)||plan.bindings[slot].uses.length<2||mentions(plan.tree,slot)!==1)
+      proposals.delete(slot);
+  }
+  return proposals;
+}

@@ -98,11 +98,14 @@ export function html(phrase, register, annotate) {
       if(piece.origin.anchor)anchors.set(piece,key);
       if(introduces!==undefined&&identities?.[introduces]!=null)
         descriptions?.set(identities[introduces],{key,position:introduces});
-      const content=piece.realized?piece.parts.map(part=>{
+      const elements=piece.realized&&piece.parts.map(part=>{
         if(typeof part==='string')return part;
         const text=emit(part,piece);
         return text?'<span data-argument="'+part.position+'">'+text+'</span>':'';
-      }).filter(Boolean).join(piece.separator):piece.text;
+      });
+      const join=parts=>parts.filter(Boolean).join(piece.separator);
+      const content=!elements?piece.text:piece.detailFrom===undefined?join(elements):
+        join(elements.slice(0,piece.detailFrom))+'<small>'+join(elements.slice(piece.detailFrom))+'</small>';
       return '<a class="predicate" data-call="'+key+'" href="#call-'+key+'">'+content+'</a>';
     }
     const locals=declarations(piece);

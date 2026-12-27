@@ -5,6 +5,7 @@ import {form,cue} from './layout.js';
 import {bounds} from './measurements.js';
 import {labelled} from './atom.js';
 import {escape as esc} from './structure.js';
+import {measure,participant} from './prose.js';
 
 function limits({predicates}){
   return predicates.flatMap((p,i)=>i?[cue(' ו'),p]:[p]);
@@ -16,6 +17,22 @@ export function describeValue(d,{lex,role,mark,names}){
   const {subject,tests}=d;
   const result=bounds(tests,role,lex);
   const position=subject.args.length-1;
+  if(lex.prose){
+    const refs=names(subject);
+    const fields=subject.args.map((q,i)=>participant(lex,q.sort,refs[i],q.op==='value'));
+    const reading=!lex.word(subject.call[1])&&measure(lex.term(subject.call[1]),fields);
+    if(reading){
+      const judged=result.dated?result:fields.at(-1).numeric&&bounds(tests,role,lex,{quantity:{unit:reading.unit}});
+      if(judged&&(judged.dated||judged.measured)){
+        const head=mark(subject,reading.phrase,'measure');
+        head.origin.introduces=position;
+        const unit=reading.unit?[' ',cue(reading.unit)]:[];
+        return {content:form('relative',[head,result.dated?' ':' של ',...limits(judged),...unit]),definite:false};
+      }
+    }
+    // Keep the event and its bounds when it has no measured noun.
+    return null;
+  }
   const words=labelled('ל״'+lex.term(subject.call[1])+'״',names(subject),position);
   const head=mark(subject,words);
   head.origin.introduces=position;
