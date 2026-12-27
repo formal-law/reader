@@ -1,4 +1,4 @@
-import {escape as esc} from './structure.js';
+import {escape as esc,name} from './structure.js';
 
 // The sentence is a tree of connective choices interleaved with literal
 // wording. Source formulas are inputs, never a substitute for the choices
@@ -32,6 +32,15 @@ export function meaning(phrase) {
     case 'measured': return ['measured',...value];
     case 'size': return ['size',value];
     case 'call': return ['call',value,children];
+    // In a calendar expression the day or duration is read before
+    // the year or starting date. Restore the exact integer operations.
+    case 'monthDay':
+      if(children.length!==2||nodes[0].kind!=='value'||nodes[1].kind!=='mul'||
+         children[1][1]?.[0]!=='role'||!sameExpression(children[1][2],['value','10000']))return null;
+      return ['add',children[1],children[0]];
+    case 'anniversary':
+      if(children.length!==2||nodes[0].kind!=='value'||nodes[1].kind!=='role')return null;
+      return ['add',children[1],['value',nodes[0].value+'0000']];
     case 'equal': case 'add': case 'sub': case 'mul': return [kind,...children];
     case 'compare': return ['compare',value,...children];
     case 'not': return ['not',...children];
@@ -79,9 +88,10 @@ function declarations(node){
 export function html(phrase, register, annotate) {
   // The callback's keys belong to this rendering alone. Share a
   // description by binding identity within this ground, never by name.
-  const anchors=new WeakMap();
+  const anchors=new WeakMap(),ranges=new WeakMap();
   function emit(piece,parent,outer=[],anchor,descriptions) {
     if(typeof piece==='string')return piece;
+    if(piece.topicSlot!==undefined)return name(piece.text);
     if(piece.indicator!==undefined){
       const compare=parent.kind==='compare'?' data-comparison="'+
         ({'<':'&lt;','>':'&gt;','≤':'≤','≥':'≥','=':'='})[parent.value]+'"':'';
@@ -108,6 +118,11 @@ export function html(phrase, register, annotate) {
         join(elements.slice(0,piece.detailFrom))+'<small>'+join(elements.slice(piece.detailFrom))+'</small>';
       return '<a class="predicate" data-call="'+key+'" href="#call-'+key+'">'+content+'</a>';
     }
+    // In a short time range there is no separate word for "exists".
+    // Keep the quantifier inspector on the visible endpoint. Its
+    // neighbouring preposition still opens the comparison inspector.
+    if(annotate&&piece.rangeAnchor)
+      ranges.set(piece.rangeAnchor,outer.length?{...piece,outer}:piece);
     const locals=declarations(piece);
     const inner=locals.length?outer.concat(locals):outer;
     // The spoken subject belongs to this description or coordination.
@@ -118,6 +133,8 @@ export function html(phrase, register, annotate) {
       if(part.origin?.anchor)anchor=anchors.get(part);
       return text;
     }).join('');
+    const range=ranges.get(piece);
+    if(range)return emit(cue(content),range);
     return piece.cell?emit(cue(content),piece,outer):content;
   }
   return emit(phrase);
@@ -220,6 +237,18 @@ function scoped(phrase){
           !sameExpression(field,[b.variable,b.sort]))return false;
       seen.add(slot);
       visible=visible.concat(slot);
+    }
+    // A spoken topic is outside the formula. It must supply the entire
+    // ordered argument list of every item, including a negated item.
+    const topics=node.parts.filter(p=>p.topicSlot!==undefined);
+    if(node.topic||topics.length){
+      if(!node.topic||!topics.length||!['and','or'].includes(node.kind)||
+         topics.some(p=>!visible.includes(p.topicSlot)||!p.text))return false;
+      const slots=topics.map(p=>p.topicSlot);
+      for(const part of node.parts.filter(p=>p.kind)){
+        const call=part.kind==='not'?part.parts.find(p=>p.kind):part;
+        if(call?.kind!=='call'||call.realized||!sameExpression(call.origin.identities,slots))return false;
+      }
     }
     const conjunct=positive&&(node.kind==='clause'||node.kind==='and');
     const slot=node.sharedSubject;

@@ -118,3 +118,101 @@ assert.match(checkInterval('≥'),/האדם הגיש את הבקשה.*האדם �
 assert.doesNotMatch(checkInterval('>'),/כולל שני המועדים/);
 assert.doesNotMatch(checkInterval('≥',time),/כולל שני המועדים/);
 console.log('Heading scope, ambiguity, reversed actors and generic event windows passed.');
+
+// Use the actual fields, not their order in the title or a sample law.
+function example(roles,inputs,body,dict={},witnesses=[]){
+  const r={name:'example',roles,clauses:[{body,witnesses}]};
+  const lx=lexicon({inputs,relations:[r]},{prose:true,orderedDays:['מועד'],...dict});
+  const plan=sentence(r,lx,false,true);
+  assert(matchesClause(plan,r.clauses[0]));
+  const refs=[];
+  const {text}=definition(r,lx,(n,e,o)=>refs.push(o),undefined,{conclusions:true,topics:true});
+  return {plan,refs,clause:r.clauses[0],text:strip(text)};
+}
+const appointed=name=>example([time,person],[{name,roles:[person,time]}],call(name,person,time)).text;
+assert.match(appointed('מינה_השר'),/השר מינה את האדם/);
+assert.doesNotMatch(appointed('מינה_לבדיקה'),/האדם מינה/);
+assert.doesNotMatch(appointed('אישר_המנהל'),/האדם אישר/);
+assert.match(appointed('רשאי_למסור'),/מותר למסור לעניין האדם/);
+assert.match(example([person],[{name:'חייב_להודיע',roles:[person]}],
+  ['not',call('חייב_להודיע',person)]).text,/אין חובה להודיע/);
+const category=['k','סוג_עבירה'];
+assert.match(example([category],[],['equal',ref(category),['value','קלה']]).text,/סוג העבירה הוא/);
+
+const proceeding=['g','הליך'];
+const end=call('הסתיים_הליך',proceeding,local);
+const finish=[{name:end[1],roles:[proceeding,local]}];
+const missing=body=>['not',['some',...local,body]];
+const until=(op,reverse=false)=>example([proceeding,time],finish,missing(
+  ['and',end,reverse?cmp(time,op,local):cmp(local,op,time)]));
+assert.match(until('≤').text,/ההליך לא הסתיים עד מועד הייחוס \(כולל\)/);
+assert.match(until('≥',true).text,/ההליך לא הסתיים עד מועד הייחוס \(כולל\)/);
+assert.match(until('<').text,/ההליך לא הסתיים לפני מועד הייחוס/);
+assert.match(until('<',true).text,/ההליך לא הסתיים אחרי מועד הייחוס/);
+assert.match(until('≥').text,/ההליך לא הסתיים החל מ־מועד הייחוס/);
+assert.equal(until('=').refs[0].implicit,undefined);
+assert.equal(until('≤').refs[0].implicit,1);
+const cutoff=until('≤');
+assert(!matchesClause(cutoff.plan,until('<').clause));
+const ranged=example([proceeding,start,time],finish,missing(
+  ['and',end,['and',cmp(start,'<',local),cmp(time,'≥',local)]]));
+assert.match(ranged.text,/לא הסתיים אחרי מועד s ועד מועד t \(כולל\)/);
+assert.deepEqual(ranged.refs[0].identities,[0,3]);
+const unrelated=example([proceeding,start,time],finish,missing(
+  ['and',end,['and',cmp(start,'≤',time),cmp(local,'≤',time)]]));
+assert.equal(unrelated.refs[0].implicit,undefined);
+const witness=example([proceeding,time],finish,['and',cmp(time,'>',local),end],{},[local]);
+assert.match(witness.text,/לפני מועד הייחוס ההליך הסתיים/);
+
+// A list of labels can borrow a single visible tuple. Changing its
+// order, a negation or a participant must fail the structural check.
+const tests=['סימן_ראשון','סימן_שני'].map(name=>({name,roles:[app,person]}));
+const pair=(second=person)=>['or',call(tests[0].name,app,person),['not',call(tests[1].name,app,second)]];
+const grouped=example([person,app],tests,pair());
+assert.match(grouped.text,/די באחד מאלה לעניין הבקשה והאדם:/);
+assert.equal(grouped.refs[1].negative,true);
+assert.deepEqual(grouped.refs.map(o=>o.identities),[[1,0],[1,0]]);
+const swapped=structuredClone(grouped.plan);
+const heading=swapped.parts.find(p=>p.topic).parts.filter(p=>p.topicSlot!==undefined);
+[heading[0].topicSlot,heading[1].topicSlot]=[heading[1].topicSlot,heading[0].topicSlot];
+assert(!matchesClause(swapped,grouped.clause));
+assert(!example([person,app,other],tests,pair(other)).plan.parts.some(p=>p.topic));
+
+const date=['when','תאריך'],birth=['birth','תאריך'],year=['year','שנה'];
+const amount=n=>['value',String(n)];
+const dates={calendar:['תאריך'],yearSpans:['תאריך'],durations:{שנים:{one:'שנה אחת',two:'שנתיים',many:'שנים'}}};
+const deadline=(n,factor=10000)=>example([date,year],[],['compare','≤',ref(date),
+  ['add',['mul',ref(year),amount(factor)],amount(n)]],dates);
+assert.match(deadline(131).text,/לא יאוחר מ־31 בינואר באותה שנה/);
+assert(!matchesClause(deadline(131).plan,deadline(130).clause));
+for(const input of [deadline(229),deadline(230),deadline(131,100),deadline(1332)])
+  assert.match(input.text,/כפול/);
+const anniversary=(n,dict=dates)=>example([date,birth],[],['compare','≥',ref(date),
+  ['add',ref(birth),amount(n)]],dict);
+assert.match(anniversary(10000).text,/תחלוף שנה אחת/);
+assert.match(anniversary(600000).text,/יחלפו 60 שנים/);
+assert(!matchesClause(anniversary(600000).plan,anniversary(600001).clause));
+assert.match(anniversary(600001).text,/ועוד/);
+assert.match(anniversary(600000,{calendar:['תאריך']}).text,/ועוד/);
+console.log('Event boundaries, shared topics, authority, dates and exact arithmetic passed.');
+
+// The date and its operator are separate keyboard targets. The user can
+// still inspect the time choice even though the sentence has no "exists".
+const inlineTime=missing(['and',end,cmp(local,'≤',time)]);
+const inspection={name:'inspect',roles:[proceeding,time],clauses:[{body:inlineTime,witnesses:[]}]};
+const checkedLex=lexicon({inputs:finish,relations:[inspection]},{prose:true,orderedDays:['מועד']});
+const markers=[];
+const short=definition(inspection,checkedLex,()=>1,piece=>markers.push(piece));
+const choice=markers.findIndex(m=>m.kind==='some'&&m.source===inlineTime[1]);
+const boundary=markers.findIndex(m=>m.kind==='compare'&&m.source===inlineTime[1][3][2]);
+for(const position of [choice,boundary]){
+  assert(position>=0);
+  assert(short.text.includes('data-logic="'+(position+1)+'" role="button" tabindex="0"'));
+}
+assert.equal(strip(short.text),cutoff.text.replace(/^הכלל חל /u,''));
+const annual=deadline(131);
+const dateRule={name:'cutoff',roles:[date,year],clauses:[annual.clause]};
+const dateLex=lexicon({inputs:[],relations:[dateRule]},{...dates,prose:true});
+const arithmetic=[];
+definition(dateRule,dateLex,()=>1,piece=>arithmetic.push(piece.source));
+assert(arithmetic.includes(annual.clause.body[3][1]));

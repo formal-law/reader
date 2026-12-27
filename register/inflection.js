@@ -15,7 +15,7 @@ function mention(noun,prep,again) {
     return (prep?prep+' ':'')+same[agreement]+' '+text;
   const base=noun.afterPrefix??text;
   if(prefix)return prep+base;
-  const full=labelled?text:'ה'+base;
+  const full=labelled?text:noun.definite??'ה'+base;
   return prep?prep+(prep==='מ'?'':' ')+full:full;
 }
 

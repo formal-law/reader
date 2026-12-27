@@ -1,4 +1,5 @@
 import {escape as esc, name} from './structure.js';
+import {quantityName} from './fields.js';
 import {form, cue} from './layout.js';
 
 export const limits={'<':'קטן ממש מהערך הנקוב','≤':'לכל היותר','=':'','≥':'לפחות','>':'גדול ממש מהערך הנקוב'};
@@ -7,12 +8,6 @@ export const datePredicate={'<':'חל לפני ','≤':'אינו מאוחר מ־
 export const calendarTests={'<':'לפני ','≤':'לא יאוחר מ־','=':'ביום ','≥':'לא לפני ','>':'אחרי '};
 const operations={add:'ועוד',sub:'פחות',mul:'כפול'};
 const months='ינואר פברואר מרץ אפריל מאי יוני יולי אוגוסט ספטמבר אוקטובר נובמבר דצמבר'.split(' ');
-const amounts={
-  ימים:'מספר הימים',חודשים:'מספר החודשים',שנים:'מספר השנים',שעות:'מספר השעות',דקות:'מספר הדקות',
-  חודשי_מאסר:'מספר חודשי המאסר',שקלים:'הסכום בשקלים',אחוז:'שיעור האחוזים',
-  מספרים:'המספר',מספרי:'המספר',כסף:'הסכום',עמוד:'מספר העמוד',שורה:'מספר השורה',פרט:'מספר הפרט'
-};
-
 export function dateLiteral(value,source=value){
   if(!/^[1-9][0-9]{7}$/.test(value))return null;
   const year=Number(value.slice(0,4)),month=Number(value.slice(4,6)),day=Number(value.slice(6));
@@ -61,6 +56,41 @@ export function bounds(terms,role,lex,{definite=false,quantity}={}){
   });
   return {dated,measured,predicates,unit};
 }
+// The calendar uses YYYYMMDD integers. Only a declared calendar and
+// the *literal* factor 10000 license a year projection. Keep the source
+// arithmetic tree including the factor, order, variables and strictness.
+function calendarComparison(x,subject,lex,refs){
+  const {left,right}=x;
+  if(left.op!=='role'||!lex.yearSpan(left.sort)||right.op!=='add'||
+     right.right.op!=='value'||!/^([1-9][0-9]*)$/.test(right.right.value))return;
+  const {left:base,right:delta}=right;
+  const date=subject(left);
+  if(base.op==='role'&&base.sort===left.sort&&/^[1-9][0-9]{0,2}0000$/.test(delta.value)){
+    const length=delta.value.slice(0,-4);
+    const years=lex.duration('שנים',length);
+    if(!years)return;
+    // Compare with the same month and day in the later year. Never
+    // normalise 29 February to a neighbouring day or a number of days.
+    const verb=length==='1'?'תחלוף ':'יחלפו ';
+    const ops={'<':'קודם למועד שבו '+verb,'≤':'אינו מאוחר מהמועד שבו '+verb,
+      '=':'הוא המועד שבו '+verb,'≥':'אינו מוקדם מהמועד שבו '+verb,'>':'מאוחר מהמועד שבו '+verb};
+    const span=form('anniversary',[form('value',[esc(years)],{value:length}),' ',cue('מ־'),subject(base)],{source:right.source});
+    return compare(x,date,span,ops);
+  }
+  if(base.op!=='mul'||base.left.op!=='role'||base.left.sort!=='שנה'||
+     base.right.op!=='value'||base.right.value!=='10000'||delta.value.length>4)return;
+  const n=Number(delta.value),m=Math.floor(n/100),d=n%100;
+  // Check month and day against a non-leap year; 0229 needs an
+  // independent fact about the chosen year, unavailable here.
+  if(!dateLiteral('2001'+delta.value.padStart(4,'0')))return;
+  const year={...subject(base.left)};
+  year.parts=[name(refs[base.left.slot]==='שנה'?'באותה שנה':'ב'+refs[base.left.slot])];
+  const day=literal(delta,d+' ב'+months[m-1]);
+  const ops={'<':'חל לפני ','≤':'חל לא יאוחר מ־','=':'חל ב־','≥':'חל לא לפני ','>':'חל אחרי '};
+  // The year still links to its multiplication in the inspector.
+  const scaled=form('mul',[year,literal(base.right,'')],{source:base.source,cell:true});
+  return compare(x,date,form('monthDay',[day,' ',scaled],{source:right.source}),ops);
+}
 export function comparison(x,refs,lex,aggregate,calendarDay){
   const {left,right}=x;
   function quantity(q){
@@ -87,14 +117,19 @@ export function comparison(x,refs,lex,aggregate,calendarDay){
   }
   function subject(q){
     const text=refs[q.slot];
-    if(lex.prose&&text===lex.sort(q.sort)&&Object.hasOwn(amounts,q.sort))
-      return form('role',[name(amounts[q.sort])],{slot:q.slot,value:q.source[1]});
-    return form('role',[name((text===lex.sort(q.sort)?'ה':'')+text)],{slot:q.slot,value:q.source[1]});
+    const plain=text===lex.sort(q.sort);
+    const amount=lex.prose&&quantityName(text);
+    const definite=plain&&lex.noun(q.sort,text,false)?.definite;
+    const label=plain?amount||definite||'ה'+text:text;
+    return form('role',[name(label)],{slot:q.slot,value:q.source[1]});
   }
+  const shifted=lex.prose&&calendarComparison(x,subject,lex,refs);
+  if(shifted)return shifted;
   if(left.op==='role'&&right.op==='value'){
     const date=dateBound(lex,left.sort,right.value,x.test);
     if(date){
-      const words=lex.orderedDay(left.sort)?datePredicate:
+      const words=left.sort==='עת'?{'<':'חלה לפני ','≤':'אינה מאוחרת מ־','=':'חלה ביום ','≥':'אינה מוקדמת מ־','>':'חלה אחרי '}:
+        lex.orderedDay(left.sort)?datePredicate:
         {'<':'חל לפני ','≤':'חל לא יאוחר מ־','=':'חל ביום ','≥':'חל לא לפני ','>':'חל אחרי '};
       return compare(x,subject(left),literal(right,date),words);
     }
@@ -110,7 +145,8 @@ export function comparison(x,refs,lex,aggregate,calendarDay){
       const years={'<':'קודמת לשנת ','≤':'אינה מאוחרת משנת ','=':'היא שנת ','≥':'אינה מוקדמת משנת ','>':'מאוחרת משנת '};
       return compare(x,subject(left),quantity(right),years);
     }
-    const female=lex.noun(left.sort,refs[left.slot],false)?.agreement==='f';
+    const amount=quantityName(lex.sort(left.sort));
+    const female=!amount&&lex.noun(left.sort,refs[left.slot],false)?.agreement==='f';
     const words=female?{'<':'קטנה מ־','≤':'אינה עולה על ','=':'היא ','≥':'היא לפחות ','>':'גדולה מ־'}:
       {'<':'קטן מ־','≤':'אינו עולה על ','=':'הוא ','≥':'הוא לפחות ','>':'גדול מ־'};
     const bound=right.op==='value'?literal(right,'<bdi dir="ltr">'+esc(lex.digits(left.sort,right.value))+'</bdi>'):

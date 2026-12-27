@@ -23,6 +23,8 @@ const pluralF=set('תקנות בחירות שנים שעות נסיבות זכו
 const numbering=set(`מספר מספרי מניין מספרים ערך כמות סכום שיעור גיל מחיר אחוז אחוזים שקלים משקל כסף חודש חודשים שנים
   ימים שעות דקות עמוד שורה פרט`);
 const explicitActor=set(`הנאמן הממונה הלקוח השר שר הממשלה הוועדה הרשות המנהל המדינה המועצה הכנסת המפקח בית נשיא הרשם המוסד
+  הוועד הוועדה מנהל מנכל מפקד המפקד מפקח הרופא הנציב נציב הרמטכל רמטכל הנשיא המעסיק רופא רשות ועדת
+  המשפטים החקלאות האוצר הבריאות הפנים התחבורה החינוך הביטחון הבטחון היועץ מזכיר המזכיר השופט
   בעל רשם המעסיק הזכאי הזוכה תובע כל מי אדם הספק המבקש התובע הנאשם העובד המעביד השופט יושב התאגיד הגוף
   החברה הורים צד ביתו הארגון הצרכן חבר הורה ביתֿהמשפט`);
 const multiple=/(^| )(או|וגם|וכן|אם|אלא|למעט|ובלבד|למרות|אף על פי|ככל ש)( |$)/u;
@@ -49,7 +51,14 @@ const passive=set(`נחתם נחתמה נחתמו הוגש הוגשה הוגשו
   הותרה התחיל התחילה הועבר הועברה הוצג הוצגה הונפק הונפקה פקע פקעה הוגבל הוגבלה נפתח נפתחה הוטל הוטלה
   נסגר נסגרה נדון נדונה הופסק הופסקה הומצא הומצאה הוסכם הוגדר הוגדרה הוחזר הוחזרה
   הותלה הותלתה הוצפן הוצפנה הופעל הופעלה נפסל נפסלה הושעה הושעתה נדרש נדרשה הוחלף הוחלפה
-  נבדק נבדקה הוכר הוכרה הוענק הוענקה נמשך נמשכה נכלל נכללה הוסר הוסרה`);
+  נבדק נבדקה הוכר הוכרה הוענק הוענקה נמשך נמשכה נכלל נכללה הוסר הוסרה
+  תם תמה הושלמו נפרע נפרעה נדחו התקבלו בוצעו שולמו הועברו הוחזרו נרשמו`);
+const eventSubjects=set(`צו אישור רישיון היתר מסמך הליך עיצום קנס מס סכום חוב ערר ערעור ערבות מינוי תשלום דוח
+  הסכם מועד מכתב הלוואה פסק דין רישום תיק פרסום תקציב תיקון תוקף כתב כתב־אישום דיון עונש חיוב היטל
+  הסדר חוזה שירות עיכוב תפקיד מענק פטור זימון תאריך מאסר גילוי מידע מענה עיקול שיעבוד משכון שעבוד מנוי
+  בקשה הודעה החלטה דרישה הוראה הצעה תביעה הצהרה תלונה פנייה תעודה הגבלה חקירה כהונה תקופה
+  זכות סמכות רשות ערובה הזדמנות התראה הסכמה הארכה תגובה המלצה אזהרה ועדה ריבית שומה הטבה קצבה הרשאה תכנית`);
+const constructs=set('הודעת החלטת דרישת הצעת תעודת בקשת תקופת הוראת רשימת הגבלת זכות סמכות');
 const active=set(`הגיש ביקש דרש שילם ביצע עשה חתם אישר הצהיר שלח נתן מסר קיבל הודיע הסכים קבע רכש הוכיח הורה בחר הועסק
   פעל הפקיד העביר פנה ויתר סירב חדל עבד פוטר הועבר נפטר מת נולד פרש התפטר הורשע הודה הוזמן התייצב נכח
   השתתף מונה נבחר כיהן יצא נכנס פתח סיים עבר החזיק שירת הביע התנגד מילא קיים קרא רשם גילה החליט מינה
@@ -72,7 +81,14 @@ const following=set(`על לפי לפני לאחר לאחריה בידי בתו�
   לצורך בשל לשם אצל כדין שלא מעל מתחת יותר פחות כל בין ביחס בהסכמת בקשר בניגוד`);
 const otherNoun=set('בית בעל בעלי בקשה ביטול בחירה בדיקה ביקורת ביצוע בקשת בקשות בכלי');
 const suffix=word=>!word||following.has(word)||/^ב[א-ת]{2,}$/u.test(word)&&!otherNoun.has(word);
+// Past-tense endings differ from noun and participle endings. In
+// particular הסתיים is singular and הוגשו has no gender distinction.
 function agrees(field,word){
+  if(passive.has(word)){
+    if(word.endsWith('ו'))return field.g==='mp'||field.g==='fp';
+    const feminine=word.endsWith('ה')&&!['נדחה','נעשה','הותלה'].includes(word);
+    return field.g===(feminine?'f':'m');
+  }
   if(word==='כדין'||word==='בכתב'||word==='בתוקף'||word==='לפי')return true;
   if(word.endsWith('ות'))return field.g==='fp';
   if(word==='קיים'||word==='קיימים')return field.g===(word==='קיים'?'m':'mp');
@@ -126,12 +142,13 @@ export function participant(lex,sort,label,constant=false){
   const known=actor||time||contexts.has(key)||documents.has(key)||ordinary.has(key)||numbering.has(key)||
     feminine.has(key)||plural.has(key)||pluralF.has(key)||lex.noun(sort,type,false);
   const base=type==='ועדה'?'וועדה':type;
-  const definite=proper?label:type.includes(' ')?type:'ה'+base;
+  const noun=lex.noun(sort,type,false);
+  const definite=proper?label:noun?.definite??(type.includes(' ')?type:'ה'+base);
   const prep=p=>{
     if(p==='')return definite;
     if(p==='ב'||p==='ל'||p==='כ'){
       if(constant)return p+label;
-      if(typed)return p+base;
+      if(typed)return p+(noun?.afterPrefix??base);
       if(label.startsWith('ה')&&roleNames.has(label.slice(1)))return p+label.slice(1);
       return p+label;
     }
@@ -204,6 +221,21 @@ const classified=set(`מסמך רישיון רשיון דירה מקום איש�
   רכב זכות מעשה עבירה רשומה פוליסה חברה רשות חנות מוצר אדם שירות מוסד גוף תאגיד תקנה זהות`);
 const attribute=set('אופן סוג סיבת עילת תוצאת תאריך מועד תוקף תקופת נושא שם דרגת מעמד סכום שיעור גובה מקום תחום מהות מקור');
 const actorRole=set('מנהל מבקש נמען בעל מעסיק עובד מפקח אחראי נהג מציע חייב זכאי תובע נושה נאמן צד נציג יזם');
+// A verb followed by an office can name the appointing authority.
+// Even a sole person argument may be the appointee. Require an explicit
+// authority and an unambiguous recipient, or leave the term unassigned.
+const appointment=set('מינה הסמיך');
+const authority=set('השר המנהל הנשיא המפקח הרשם הנציב המזכיר הממונה היועץ המפקד הרופא השופט');
+const titleVerb=set('רשאי חייב מוסמך זכאי רשאית חייבת מוסמכת זכאית נדרש נדרשת');
+const parentKind=set('יחיד עצמאי מאמץ ביולוגי טבעי שכול אומן');
+const generalParty=set('אדם גורם צד גוף');
+const modality={
+  רשאי:['מותר','אין רשות'],רשאית:['מותר','אין רשות'],
+  מותר:['מותר','אין רשות'],אסור:['אסור','אין איסור'],
+  מוסמך:['יש סמכות','אין סמכות'],מוסמכת:['יש סמכות','אין סמכות'],
+  זכאי:['יש זכאות','אין זכאות'],זכאית:['יש זכאות','אין זכאות'],
+  חובה:['חובה','אין חובה'],חייב:['חובה','אין חובה'],חייבת:['חובה','אין חובה']
+};
 
 // Build from the resolved reading of a symbol, never the source citation.
 // Syntax that could make an embedded "or" a connective remains a named
@@ -221,11 +253,42 @@ export function prose(term,arguments_,deny=false){
   const one=fields.length===1?fields[0]:null;
   const verb=(actor,t,past=false)=>[token(actor,actor.definite),' ',
     deny?(past?'לא ':negative[actor.g]+' '):'',t];
-  const finish=parts=>words([...parts,...adverb(time)]);
+  const finish=parts=>({...words([...parts,...adverb(time)]),timeAdverb:time?.position});
   const positive=parts=>deny?null:finish(parts);
   const actors=fields.filter(p=>p.actor);
   const actor=actors.length===1?actors[0]:null;
   const context=fields.filter(p=>p!==actor);
+  // A generic person may be the licensee in "may grant a licence".
+  // In the absence of an identified office state the modality and the
+  // scope separately. Negating a duty never creates a prohibition.
+  if(Object.hasOwn(modality,first)&&second?.startsWith('ל')&&!multiple.test(term)&&
+     !['לא','לו','לה','להם','לפי','ללא','לעניין','לגבי'].includes(second)&&
+     !fields.some(p=>p.constant||p.time||p.numeric)&&fields.length<=3&&
+     (!actor||generalParty.has(actor.type)&&!roleNames.has(actor.definite.slice(1)))){
+    const scope=fields.length?[' לעניין ',...enumerate(fields,'')]:[];
+    return finish([modality[first][Number(deny)],' ',[second,...rest].join(' '),...scope]);
+  }
+  if(actor&&generalParty.has(actor.type)&&titleVerb.has(first)&&
+     !roleNames.has(actor.definite.slice(1))&&second)return null;
+  if(appointment.has(first)){
+    if(one?.person&&!one.constant&&authority.has(second)&&one.definite!==second&&!rest.length)
+      return finish([second,deny?' לא ':' ',first,' ',token(one,one.prep('את'))]);
+    return null;
+  }
+  // A parent and an order use the same unvocalised form. Likewise
+  // "permanent service" and "decided" can begin with the same word.
+  if(first==='הורה'&&one?.person&&!one.constant&&(!second||parentKind.has(second)&&!rest.length))
+    return finish([token(one,one.definite),deny?' אינו ':' הוא ',term]);
+  if(first==='הורה'&&!['על','לו','לה','להם','להן','בכתב'].includes(second)||
+     first==='קבע'&&(!second||['עד','מעל','מתחת'].includes(second)))return null;
+  if(actor&&actor.g==='m'&&actor.person&&!actor.constant&&classifiers.has(first)&&
+     titleVerb.has(second)&&agrees(actor,second)&&rest[0]?.startsWith('ל')&&
+     fields.length===1&&!multiple.test(term)){
+    const role='ה'+first;
+    if(actor.definite!==role)return null;
+    return finish(verb(actor,[second,...rest].join(' ')));
+  }
+  if(classifiers.has(first)&&titleVerb.has(second))return null;
   // "עד" may introduce an upper bound rather than describe a witness.
   // Likewise, in "חדל תנאי" it is the condition that has ceased.
   if(first==='עד'&&second||first==='חדל'&&second&&!/^[למ]/u.test(second))return null;
@@ -233,7 +296,7 @@ export function prose(term,arguments_,deny=false){
     return finish([token(one,one.definite),' ',deny?negative[one.g]:copula[one.g],' עד']);
   if(!multiple.test(term)&&fields.length===2){
     // A property with a literal value: e.g. "type of permit".
-    const subject=fields.find(p=>!p.constant&&second===p.definite);
+    const subject=fields.find(p=>!p.constant&&(second===p.definite||second===p.type));
     const value=fields.find(p=>p.constant);
     if(subject&&value&&!rest.length&&attribute.has(first)){
       const f=['סיבת','עילת','תוצאת','תקופת','דרגת','מהות'].includes(first);
@@ -300,12 +363,57 @@ export function prose(term,arguments_,deny=false){
 
   // Keep an explicit subject from the name. The one matching field
   // may follow the predicate in the source (e.g. "the inquiry ended").
-  if(one&&!one.constant&&first!==one.type&&second&&!rest.length&&
-     (second===one.definite||second===one.type)&&passive.has(first)&&agrees(one,first))
-    return finish(verb(one,first,true));
+  if(passive.has(first)&&second&&!multiple.test(term)&&
+     fields.every(p=>!p.constant&&!p.numeric&&!p.time&&p.known)&&
+     new Set(fields.map(p=>p.type)).size===fields.length){
+    const subject=fields.find(p=>second===p.definite||second===p.type);
+    const others=fields.filter(p=>p!==subject);
+    const scope=others.length?[' בנוגע ',...enumerate(others,'ל')]:[];
+    if(subject&&agrees(subject,first)&&others.length<=2&&(!rest.length||suffix(rest[0])&&
+       rest[0]!=='של'&&!others.some(p=>term.includes(p.type))))
+      return finish([...verb(subject,first,true),...(rest.length?[' '+rest.join(' ')]:[]),...scope]);
+    // The noun in the predicate itself can be the grammatical subject
+    // (e.g. a penalty paid in a proceeding). Don't promote the context
+    // to that subject, even if it would agree with the verb.
+    const noun=eventSubjects.has(second)?second:second.replace(/^ה/u,'');
+    const construct=constructs.has(second)&&rest.length;
+    const gender=feminine.has(noun)||construct||['הזדמנות','אזהרה','הארכה','שומה','ערובה','ריבית','קצבה'].includes(noun)?'f':'m';
+    if(!subject&&others.length<=2&&(eventSubjects.has(noun)||construct)&&
+       !others.some(p=>p.type===noun||term.includes(p.definite))&&agrees({g:gender},first)&&
+       !rest.some(w=>active.has(w)||passive.has(w)||['לא','אינו','אינה','טרם'].includes(w)))
+      return finish([deny?'לא ':'',term,...scope]);
+  }
+  // If a person is named only as a participant, an explicit office
+  // keeps its subject position, including under negation.
+  if(authority.has(first)&&active.has(second)&&!multiple.test(term)&&
+     !['הורה','קבע','מונה','התמנה','הוזמן','נבחר'].includes(second)&&fields.length<=2&&
+     fields.every(p=>!p.constant&&p.known&&!p.time&&!p.numeric&&
+       first!==p.type&&first!==p.definite&&!term.includes(p.definite))&&
+     new Set(fields.map(p=>p.type)).size===fields.length){
+    const scope=fields.length?[' בנוגע ',...enumerate(fields,'ל')]:[];
+    return finish([first,deny?' לא ':' ',[second,...rest].join(' '),...scope]);
+  }
   if(time&&one?.actor&&!one.constant&&actorRole.has(first)&&one.type!==first&&
      (second==='במועד'||second==='בתאריך')&&!rest.length)
     return finish([token(one,one.definite),' ',deny?negative[one.g]:copula[one.g],' ',first]);
+
+  // With an explicit subject in the name, there is no need to
+  // guess which field supplied it, even in a negative statement.
+  if(one?.known&&!one.constant&&first===one.type&&passive.has(second)&&
+     agrees(one,second)&&!rest.length)
+    return finish(verb(one,second,true));
+  if(one?.person&&!one.constant&&one.g==='m'&&term==='חדל לכהן')
+    return finish(verb(one,term,true));
+  if(actor?.person&&!actor.constant&&actor.g==='m'&&context.length===1&&!context[0].constant){
+    const item=context[0];
+    if(term==='חדל לכהן'&&['משרה','תפקיד'].includes(item.type))
+      return finish([...verb(actor,term,true),' ',token(item,item.prep('ב'))]);
+    if(term==='הורשע'&&item.type==='עבירה')
+      return finish([...verb(actor,term,true),' ',token(item,item.prep('ב'))]);
+    if(first==='הודיע'&&second==='על'&&rest.length&&item.known&&
+       !item.actor&&!item.numeric&&!item.time&&!term.includes(item.definite))
+      return finish([...verb(actor,term,true),' בנוגע ',token(item,item.prep('ל'))]);
+  }
 
   // A date or a measurement is an argument, not punctuation at the end
   // of a condition. The term must name the matching kind of quantity.
@@ -341,10 +449,7 @@ export function prose(term,arguments_,deny=false){
       if(second&&(property.has(second)&&agrees(one,second)||one.actor&&(states.has(second)||active.has(second))||passive.has(second)&&agrees(one,second)||second==='הוא'||second==='היא'))
         return positive([token(one,one.definite),' ',[second,...rest].join(' ')]);
     }
-    const female=one.g==='f';
-    if(passive.has(first)&&!one.actor&&!one.numeric&&first!=='הוחלט'&&
-       (first.endsWith('ה')?female:first.endsWith('ו')?one.g.length===2:one.g==='m')&&
-       suffix(second))
+    if(passive.has(first)&&!one.actor&&!one.numeric&&first!=='הוחלט'&&agrees(one,first)&&suffix(second))
       return finish(verb(one,term,true));
     if((property.has(first)&&suffix(second)||one.actor&&states.has(first)&&first!==one.type)&&!one.numeric&&!one.time&&
        agrees(one,first)&&first!=='במועד'&&
@@ -425,17 +530,33 @@ export function prose(term,arguments_,deny=false){
   return null;
 }
 
-// An event may borrow the time from a quantified interval. Require a
-// complete finite predicate with one unambiguous time adverb. A status,
-// measurement or arbitrary named condition cannot borrow that adverb.
-export function eventWords(term,args,position,deny){
+// The linked predicate supplies a complete assertion. Only its one
+// designated time adverb can be expressed by the surrounding bounds.
+// A date used as the value of a measurement is not an adverb.
+export function eventWords(term,args,position,deny,range=false){
   const field=args[position];
   if(!field?.time||field.constant||args.filter(p=>p.time).length!==1||
-     !active.has(term)&&!passive.has(term))return null;
+     !range&&!active.has(term)&&!passive.has(term))return null;
   const phrase=prose(term,args,deny);
-  if(!phrase||phrase.parts.at(-1)?.position!==position||phrase.parts.at(-2)!==' ')return null;
-  const parts=[...phrase.parts.slice(0,-2),{position,text:''}];
-  return {...phrase,implicit:position,parts};
+  if(phrase?.timeAdverb===position&&phrase.parts.at(-1)?.position===position&&phrase.parts.at(-2)===' '&&
+     (!deny||phrase.parts.some(x=>typeof x==='string'&&/(^| )(לא|אין)( |$)/u.test(x)))){
+    const parts=phrase.parts.slice(0,-2);
+    // A state can hold at some instant without holding continuously
+    // until the cutoff. Make that existential choice explicit.
+    const head=term.split(' ')[0];
+    if(!deny&&range&&!passive.has(head)&&!active.has(head)&&!occurrences.has(head))
+      parts.push(field.g==='f'?' בעת כלשהי':' במועד כלשהו');
+    parts.push({position,text:''});
+    return {...phrase,implicit:position,parts};
+  }
+  if(!range||args.length!==2)return null;
+  const other=args[1-position];
+  if(other.constant||!other.known||other.numeric)return null;
+  const [first,second,...rest]=term.split(' ');
+  if(!['יום','מועד','תאריך'].includes(first)||rest.length||
+     second!==other.type&&second!==other.definite)return null;
+  const parts=[first+' ',{position:1-position,text:other.definite},deny?' לא חל':' חל',{position,text:''}];
+  return {parts,separator:'',implicit:position};
 }
 
 // If there is no valency for this relation, preserve its name as a named

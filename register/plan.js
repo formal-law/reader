@@ -136,6 +136,31 @@ export function sharedFrame(rule,lookup,{subsets=false}={}){
   return plan&&(plan.frame==='shared'||(subsets&&plan.frame==='subset'))?plan.tree:null;
 }
 
+// A time may be spoken as a range only when the range and a single
+// positive event account for *all* uses of that binding. Keep the order
+// and the two original operands of every bound, even for "a <= t".
+export function eventRange(tree,binding){
+  if(tree.op!=='and'||![2,3].includes(tree.parts.length)||
+     binding.uses.length!==tree.parts.length)return null;
+  const slot=binding.slot;
+  const index=tree.parts.findIndex(t=>t.op==='call');
+  if(index!==0&&index!==tree.parts.length-1)return null;
+  const event=tree.parts[index];
+  if(event.slots.filter(i=>i===slot).length!==1)return null;
+  const bounds=[];
+  for(const t of tree.parts){
+    if(t===event)continue;
+    if(t.op!=='compare'||t.test==='='||t.left.op!=='role'||t.right.op!=='role'||
+       t.left.sort!==binding.sort||t.right.sort!==binding.sort||
+       t.left.slot===t.right.slot||t.left.slot!==slot&&t.right.slot!==slot)return null;
+    const left=t.left.slot===slot;
+    const lower=left===(t.test==='>'||t.test==='≥');
+    bounds.push({t,left,lower,inclusive:t.test==='≤'||t.test==='≥',endpoint:left?t.right:t.left});
+  }
+  if(bounds.length===2&&(!bounds[0].lower||bounds[1].lower))return null;
+  return {event,first:index===0,bounds};
+}
+
 // One noun can stand for the witness of a whole run of predicates.
 // In A(y) and B(y,x) and C(x), the spoken introduction of x may follow
 // A(y). Never move it through an alternative, a negative or a binder.
