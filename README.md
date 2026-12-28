@@ -132,6 +132,13 @@ negation or an action by the officeholder requires a fuller reading.
 An identity between two occurrences of the same binding can express
 an unconditional rule. Two fields of the same type remain distinct.
 
+A person's variable can have the same name as a condition about
+that person. When no label is needed to distinguish people, the
+Hebrew reading can say “the person is an inspector” and leave the
+status to the test. This applies to a single person argument with
+an optional time. Keep separate names for two people and check
+the direction of relationships in the formal declaration.
+
 Calendar comparisons recognize a year multiplied by 10000 in either
 order for dates declared in `yearSpans`. The start of a day can be
 compared with an instant declared in `orderedDays` at a scale of 100.

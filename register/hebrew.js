@@ -103,16 +103,32 @@ export function reading(r,lex,register,annotate) {
 function reference(type,v,labelled){
   return labelled?type+' '+v.replaceAll('_',' ')+(/^[א-ת]$/.test(v)?'׳':''):type;
 }
+// A status test can be unary or dated. Follow the binding slot even
+// under negation and inside a quantifier. A relationship with a second
+// party or an object can still need the title to identify the parties.
+function testsTitle(node,lex,slot,title){
+  if(node.call&&node.args[0]?.slot===slot&&
+      (node.args.length===1||node.args.length===2&&lex.temporal(node.args[1].sort))){
+    const term=lex.term(node.call[1]);
+    return term===title.title||term===title.definite;
+  }
+  return node.parts?.some(part=>testsTitle(part,lex,slot,title))||
+    node.body&&testsTitle(node.body,lex,slot,title);
+}
+
 // A descriptive variable can name a role, but must not silently
 // supply the very classification being defined ("the director is a
 // director") or stand in for the sort of another participant.
-function roleReference(r,lex,{variable,sort},types,labelled){
+function roleReference(r,lex,{variable,sort,slot},types,labelled,tree){
   const type=lex.sort(sort);
   if(labelled&&variable.replaceAll('_',' ')===type){
     const noun=lex.noun(sort,type,false);
     if(['m','f'].includes(noun?.agreement))return type+(noun.agreement==='f'?' זו':' זה');
   }
   const title=roleDescription(type,variable);
+  // With one person in scope say "the person is an inspector".
+  // Keep distinct names when another person needs a label.
+  if(title&&!labelled&&['אדם','איש'].includes(type)&&testsTitle(tree,lex,slot,title))return;
   if(title&&![title.title,title.definite].some(t=>lex.term(r.name)===t||types.has(t)))
     return title.definite;
   // A short Hebrew variable may be a role, an adjective or just an
@@ -400,7 +416,7 @@ function realize(r,lex,plan,{conditionOnly=false,labelledTypes=new Set(),group,t
     const local=fields&&!labelled&&i<r.roles.length&&Object.hasOwn(fields,v)&&fields[v];
     const chosen=local||times?.refs?.get(i)||counts?.get(i);
     if(chosen)return chosen;
-    const text=lex.prose&&(!conditionOnly||group&&labelled)&&roleReference(r,lex,bindings[i],occupied,labelled);
+    const text=lex.prose&&(!conditionOnly||group&&labelled)&&roleReference(r,lex,bindings[i],occupied,labelled,tree);
     if(text){
       const title=roleNoun(types[i],text);
       if(title)titles.set(i,title);

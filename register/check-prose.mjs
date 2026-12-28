@@ -558,3 +558,28 @@ console.log('Direct roles, nominal conditions, reflexive tests and ordered calen
   const neither=example([year],[],['not',['some',...q,pair]],{countNouns:['שנה','מספר']});
   assert.match(neither.text,/אין מספר כך שמתקיימים כל אלה/u);
 }
+
+// A title supplied by a variable cannot establish that the person
+// qualifies. Keep names where the same sort has two positions.
+{
+  const inspector=['מפקח','אדם'],recipient=['מקבל','אדם'];
+  function status(roles,body,fields){
+    const lex=lexicon({inputs:[
+      {name:'מפקח',roles:fields},{name:'הסכים',roles:[inspector,recipient]}
+    ],relations:[]},{prose:true,nouns:{אדם:'m',בקשה:'f'},orderedDays:['מועד']});
+    const rule={name:'question',roles,clauses:[{body,witnesses:[]}]};
+    const plan=sentence(rule,lex);
+    assert(plan&&matchesClause(plan,rule.clauses[0]));
+    return strip(definition(rule,lex,()=>0,undefined,{conclusions:true}).text);
+  }
+  const single=[inspector],dated=[inspector,time];
+  const atTime=call('מפקח',...dated);
+  assert.equal(status(single,call('מפקח',inspector),single),'אם האדם הוא מפקח');
+  assert.equal(status(dated,atTime,dated),'אם האדם הוא מפקח באותו מועד');
+  assert.equal(status(dated,['not',atTime],dated),'אם האדם אינו מפקח באותו מועד');
+  assert.match(status([time],['some',...inspector,atTime],dated),/יש אדם שלגביו האדם הוא מפקח/);
+  const pair=['and',atTime,call('הסכים',inspector,recipient)];
+  assert.match(status([...dated,recipient],pair,dated),/המפקח והמקבל/);
+  const application=[inspector,app];
+  assert.match(status(application,call('מפקח',...application),application),/המפקח הוא מפקח בבקשה/);
+}
