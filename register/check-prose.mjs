@@ -402,3 +402,90 @@ for(const options of [{scale:10},{upper:'≤'},{offset:1},{guard:true},{extra:tr
 }
 assert.notEqual(reviewPeriod({movePerson:true}).origins[0].wording.kind,'nominal');
 console.log('Day conversion, shared alternatives, nested roles and strict and inclusive anniversaries passed.');
+
+// The post is the shared participant, not a condition imposed on an
+// unnamed person. Check lexical forms, literals and the direction of
+// the link independently of the name of any declaration in a book.
+{
+  const entity=['e','גוף'],authority=['u','רשות'],title='מפקח';
+  function post(name,roles,holder,body,entry){
+    const row={name,roles,clauses:[{body,witnesses:[]}]};
+    const inputs=holder?[{name:holder,roles}]:[];
+    const dict={prose:true,orderedDays:['מועד'],nouns:{מועד:'m'},
+      frames:{[roles.map(x=>x[1]).join(',')]:{words:entry?{[holder]:entry}:{}}}};
+    const lx=lexicon({inputs,relations:[row]},dict);
+    const calls=[];
+    const plan=sentence(row,lx,false,true);
+    assert(matchesClause(plan,row.clauses[0]));
+    const result=definition(row,lx,(node,_,o)=>calls.push({node,...o}),undefined,{conclusions:true,topics:true});
+    const head=result.conclusion;
+    return {calls,heading:head?.parts.map(p=>p.text??p).join(head.separator),text:strip(result.text)};
+  }
+  const named='שר_בריאות',office=call(named,entity);
+  const direct=post(title,[entity],named,office);
+  assert.equal(direct.heading,'המפקח');
+  assert.equal(direct.text,'הוא שר הבריאות');
+  assert.deepEqual(direct.calls.map(x=>x.node),[office]);
+  assert.deepEqual(direct.calls[0].identities,[0]);
+  const appointed=post(title,[authority],null,['equal',ref(authority),['value','שר_החוץ']]);
+  assert.equal(appointed.heading,'המפקח');
+  assert.equal(appointed.text,'הוא שר החוץ');
+  assert.equal(appointed.calls.length,0);
+  const timed=post(title,[person,time],'portfolio',call('portfolio',person,time),
+    {pattern:'{1:definite} הוא שר הפנים {2:at}'});
+  assert.equal(timed.heading,'המפקח במועד הנדון');
+  assert.equal(timed.text,'הוא שר הפנים');
+  assert.deepEqual(timed.calls[0].identities,[0,1]);
+  const acted=post(title,[person,time],'action',call('action',person,time),
+    {pattern:'שר הפנים מינה את {1:definite} {2:at}'});
+  assert.match(acted.text,/שר הפנים מינה את האדם/);
+  for(const row of [post(title,[app],named,call(named,app)),post(title,[entity],named,['not',office]),
+    post(title,[entity],named,['and',office,office]),
+    post(title,[entity],'שר_הבריאות_חתם',call('שר_הבריאות_חתם',entity))])
+    assert.notEqual(row.heading,'המפקח');
+  const when=post('other',[entity],named,['not',office]);
+  assert.match(when.text,/הגוף אינו שר הבריאות/);
+  assert(when.calls[0].negative);
+  const opaque=post('other',[entity],'תנאי_מסגרת',call('תנאי_מסגרת',entity));
+  assert.equal(opaque.text,'התנאי לגבי הגוף הוא ״תנאי מסגרת״');
+  assert.equal(opaque.calls[0].wording.kind,'identifier');
+  const ended=post('other',[app],'הוגשה_בקשה',call('הוגשה_בקשה',app));
+  assert(!ended.text.includes('התנאי לגבי'));
+  const about='בקשה_לגבי';
+  const topic=example([entity,app],[{name:about,roles:[entity,app]}],call(about,entity,app));
+  assert.match(topic.text,/הבקשה נוגעת לגוף/);
+  assert.deepEqual(topic.refs[0].mentions,['לגוף','הבקשה']);
+  const supervised='גוף_מפוקח';
+  assert.match(example([entity],[{name:supervised,roles:[entity]}],['not',call(supervised,entity)]).text,/הגוף אינו מפוקח/);
+  assert.match(example([app],[],['equal',ref(app),ref(app)]).text,/ללא תנאי נוסף/);
+  assert.match(example([app],[],['not',['equal',ref(app),ref(app)]]).text,/אינו מתקיים לעולם/);
+  assert.doesNotMatch(example([person,other],[],['equal',ref(person),ref(other)]).text,/ללא תנאי נוסף/);
+  const fixed=test=>example([],[],['compare',test,amount(3),amount(3)]);
+  assert.match(fixed('=').text,/ללא תנאי נוסף/);
+  assert.match(fixed('<').text,/אינו מתקיים לעולם/);
+  assert(!matchesClause(fixed('=').plan,fixed('<').clause));
+}
+
+// The order of factors, bounds and actual references survives a change
+// in reading order. A year boundary is not a date numbered January 0.
+{
+  const scale=['mul',amount(10000),ref(year)];
+  const march=['add',scale,amount(315)];
+  const when=(lhs,test,rhs,dict=dates)=>example([year,date],[],['compare',test,lhs,rhs],dict);
+  const before=when(ref(date),'<',march);
+  assert.match(before.text,/חל לפני 15 במרץ באותה שנה/);
+  assert.match(when(march,'≤',ref(date)).text,/15 במרץ באותה שנה חל לא יאוחר/);
+  assert(!matchesClause(before.plan,deadline(315).clause));
+  assert.match(when(ref(date),'<',['add',scale,amount(10000)]).text,/לפני תחילת השנה הבאה/);
+  assert.match(when(scale,'≤',ref(date)).text,/תחילת השנה אינה מאוחרת מהתאריך/);
+  const later=['add',ref(date),amount(20000)];
+  assert.match(when(scale,'≤',later).text,/תחילת השנה אינה מאוחרת מהמועד שבו יחלפו שנתיים מהתאריך/);
+  assert.match(when(later,'<',scale).text,/המועד שבו יחלפו שנתיים מהתאריך חל לפני תחילת השנה/);
+  assert.match(when(scale,'<',ref(date)).text,/כפול/);
+  assert.match(when(ref(date),'=',march,{calendar:['תאריך']}).text,/כפול/);
+  const day=(n,op)=>example([date,time],[],['compare',op,ref(time),['mul',ref(date),amount(n)]],dates);
+  assert.match(day(100,'≥').text,/אינו מוקדם מתחילת היום הנדון/);
+  assert.match(day(100,'>').text,/כפול/);
+  assert.match(day(101,'≥').text,/כפול/);
+}
+console.log('Direct roles, nominal conditions, reflexive tests and ordered calendar factors passed.');

@@ -82,40 +82,72 @@ export function bounds(terms,role,lex,{definite=false,quantity}={}){
   });
   return {dated,measured,predicates,unit};
 }
-// The calendar uses YYYYMMDD integers. Only a declared calendar and
-// the *literal* factor 10000 license a year projection. Keep the source
-// arithmetic tree including the factor, order, variables and strictness.
+// The calendar uses YYYYMMDD integers. An ordered instant may also
+// have a two-digit position within its day. Keep the original factor
+// order even when it makes no difference to the wording.
 function calendarComparison(x,subject,lex,refs){
   const {left,right}=x;
-  if(left.op!=='role'||!lex.yearSpan(left.sort)||right.op!=='add'||
-     right.right.op!=='value'||!/^([1-9][0-9]*)$/.test(right.right.value))return;
-  const {left:base,right:delta}=right;
-  const date=subject(left);
-  if(base.op==='role'&&base.sort===left.sort&&/^[1-9][0-9]{0,2}0000$/.test(delta.value)){
-    const length=delta.value.slice(0,-4);
-    const years=lex.duration('שנים',length);
-    if(!years)return;
-    // Compare with the same month and day in the later year. Never
-    // normalise 29 February to a neighbouring day or a number of days.
-    const verb=length==='1'?'תחלוף ':'יחלפו ';
-    const ops={'<':'קודם למועד שבו '+verb,'≤':'אינו מאוחר מהמועד שבו '+verb,
-      '=':'הוא המועד שבו '+verb,'≥':'אינו מוקדם מהמועד שבו '+verb,'>':'מאוחר מהמועד שבו '+verb};
-    const span=form('anniversary',[form('value',[esc(years)],{value:length}),' ',cue('מ־'),subject(base)],{source:right.source});
-    return compare(x,date,span,ops);
+  function endpoint(q,other,onLeft){
+    if(q.op==='role'&&lex.yearSpan(q.sort))return {term:subject(q),role:true,sort:q.sort};
+    const base=q.op==='add'?q.left:q;
+    const delta=q.op==='add'?q.right:null;
+    if(delta&&(delta.op!=='value'||!/^([1-9][0-9]*)$/.test(delta.value)))return;
+    if(base.op==='role'&&lex.yearSpan(base.sort)&&/^[1-9][0-9]{0,2}0000$/.test(delta?.value)){
+      const length=delta.value.slice(0,-4);
+      const years=lex.duration('שנים',length);
+      if(!years)return;
+      // Never normalise 29 February to a neighbouring day.
+      const verb=length==='1'?'תחלוף ':'יחלפו ';
+      const term=form('anniversary',[onLeft?'המועד שבו ':'',verb,form('value',[esc(years)],{value:length}),' ',cue('מ'),subject(base)],{source:q.source});
+      return {term,anniversary:true,sort:base.sort};
+    }
+    if(base.op!=='mul')return;
+    const reversed=base.left.op==='value';
+    const [field,factor]=reversed?[base.right,base.left]:[base.left,base.right];
+    if(field.op!=='role'||factor.op!=='value')return;
+    const year=field.sort==='שנה'&&factor.value==='10000';
+    const day=lex.yearSpan(field.sort)&&factor.value==='100'&&other.op==='role'&&lex.orderedDay(other.sort);
+    if(!year&&!day)return;
+    const ref=refs[field.slot],plain=ref===lex.sort(field.sort);
+    function scaled(text){
+      const value=literal(factor,''),unit={...subject(field),parts:[name(text)]};
+      return form('mul',reversed?[value,unit]:[unit,value],{source:base.source,cell:true});
+    }
+    if(!delta||delta.value===factor.value){
+      // YYYY0000 separates years but is not itself a date. Only the
+      // half-open bounds beginning there represent a calendar boundary.
+      if(!(onLeft?['≤','>']:['≥','<']).includes(x.test))return;
+      const which=plain?(year?'השנה':'היום הנדון'):ref;
+      if(!delta)return {term:scaled('תחילת '+which),boundary:true,day};
+      const label=plain?(year?'השנה':'היום'):which;
+      const prefix=plain?'תחילת ':year?'תחילת השנה שאחרי ':'תחילת היום שאחרי ';
+      const suffix=plain?(year?' הבאה':' הבא'):'';
+      const term=form('add',[cue(prefix),scaled(label),literal(delta,suffix)],{source:q.source});
+      return {term,boundary:true,day};
+    }
+    if(!year||delta.value.length>4)return;
+    const n=Number(delta.value),m=Math.floor(n/100),d=n%100;
+    // 0229 needs an independent fact about the chosen year.
+    if(!dateLiteral('2001'+delta.value.padStart(4,'0')))return;
+    const date=literal(delta,d+' ב'+months[m-1]);
+    const unit=scaled(plain?'באותה שנה':'ב'+ref);
+    return {term:form('monthDay',[date,' ',unit],{source:q.source})};
   }
-  if(base.op!=='mul'||base.left.op!=='role'||base.left.sort!=='שנה'||
-     base.right.op!=='value'||base.right.value!=='10000'||delta.value.length>4)return;
-  const n=Number(delta.value),m=Math.floor(n/100),d=n%100;
-  // Check month and day against a non-leap year; 0229 needs an
-  // independent fact about the chosen year, unavailable here.
-  if(!dateLiteral('2001'+delta.value.padStart(4,'0')))return;
-  const year={...subject(base.left)};
-  year.parts=[name(refs[base.left.slot]==='שנה'?'באותה שנה':'ב'+refs[base.left.slot])];
-  const day=literal(delta,d+' ב'+months[m-1]);
-  const ops={'<':'חל לפני ','≤':'חל לא יאוחר מ־','=':'חל ב־','≥':'חל לא לפני ','>':'חל אחרי '};
-  // The year still links to its multiplication in the inspector.
-  const scaled=form('mul',[year,literal(base.right,'')],{source:base.source,cell:true});
-  return compare(x,date,form('monthDay',[day,' ',scaled],{source:right.source}),ops);
+  const a=endpoint(left,right,true),b=endpoint(right,left,false);
+  const start={'≤':'אינה מאוחרת מ','>':'מאוחרת מ'};
+  if(a?.day)return compare(x,a.term,subject(right),start);
+  if(b?.day)return compare(x,subject(left),b.term,left.sort==='עת'?
+    {'<':'קודמת ל','≥':'אינה מוקדמת מ'}:{'<':'קודם ל','≥':'אינו מוקדם מ'});
+  if(!a||!b||a.role&&b.role||a.sort&&b.sort&&a.sort!==b.sort)return;
+  if(b.anniversary){
+    const ops=a.boundary?{'≤':'אינה מאוחרת מהמועד שבו ','>':'מאוחרת מהמועד שבו '}:
+      {'<':'קודם למועד שבו ','≤':'אינו מאוחר מהמועד שבו ','=':'הוא המועד שבו ','≥':'אינו מוקדם מהמועד שבו ','>':'מאוחר מהמועד שבו '};
+    return compare(x,a.term,b.term,ops);
+  }
+  const suffix=b.role||b.boundary?'':'־';
+  if(a.boundary)return compare(x,a.term,b.term,{[x.test]:start[x.test]+suffix});
+  const ops={'<':'חל לפני ','≤':'חל לא יאוחר מ'+suffix,'=':b.role?'חל באותו יום כמו ':'חל ב־','≥':'חל לא לפני ','>':'חל אחרי '};
+  return compare(x,a.term,b.term,ops);
 }
 export function comparison(x,refs,lex,aggregate,calendarDay,agreement){
   const {left,right}=x;

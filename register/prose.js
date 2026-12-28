@@ -73,7 +73,9 @@ const kinds={
   פעולה:set('עסקת שימוש רכישה מכירה העברה התקשרות פעולה הגשת פרסום מסירת תשלום בחירה קבלת ביצוע מתן'),
   מעשה:set('עבירה עבירת הפרת שימוש רכישה מכירה העברה פרסום ביצוע מסירת קבלת פעולה'),
   מסמך:set('תעודה הסכם חוזה צו היתר אישור רישיון רשיון הודעה הצהרה טופס תצהיר בקשה'),
-  פורום:set('בית ועדה ערכאה'),גוף:set('בית מוסד תאגיד מועצה ועדה רשות משרד חברה'),
+  פורום:set('בית ועדה ערכאה'),גוף:set('בית מוסד תאגיד מועצה ועדה רשות משרד חברה חברת בנק עמותה אגודה עירייה ארגון'),
+  צד:set('אדם גוף תאגיד מוסד חברה רשות בנק'),גורם:set('אדם גוף מוסד רשות תאגיד חברה'),
+  רשות:set('בית מוסד מועצה ועדה משרד עירייה'),
   מוסד:set('בית גוף רשות חברה תאגיד'),חיקוק:set('חוק פקודה תקנה תקנות צו'),
   הליך:set('דיון ערעור עתירה תביעה ערר בקשה'),נכס:set('מקרקעין מיטלטלין קרקע דירה רכב מבנה'),
   פריט:set('מוצר חומר ציוד מכשיר'),מקום:set('אתר מבנה שטח שטח_ציבורי אזור בית')
@@ -227,6 +229,52 @@ const actorRole=set('מנהל מבקש נמען בעל מעסיק עובד מפ�
 // authority and an unambiguous recipient, or leave the term unassigned.
 const appointment=set('מינה הסמיך');
 const authority=set('השר המנהל הנשיא המפקח הרשם הנציב המזכיר הממונה היועץ המפקד הרופא השופט');
+// A portfolio is a construct complement. Only the complete noun phrase
+// names an office. A following verb makes the minister its subject.
+const portfolio=/(^| )שר (בטחון לאומי|ביטחון לאומי|הגנה על הסביבה|ביטחון|בטחון|משפטים|אוצר|תחבורה|תיירות|חקלאות|חינוך|כלכלה|פנים|חוץ|משטרה|בריאות|רווחה|עבודה|תקשורת|דתות|שיכון|מסחר|תעשייה|תעשיה|אנרגיה|מדע|תרבות|ספורט)(?= |$)/u;
+const offices=new Set(['ראש הממשלה','נשיא המדינה','יושב ראש הכנסת','מבקר המדינה','היועץ המשפטי לממשלה']);
+const officeBearer=set('אדם איש גוף גורם צד רשות שר בעל_תפקיד');
+function office(term){
+  if(offices.has(term))return term;
+  for(const label of [term,term.replace(/^שר ה/u,'שר ')]){
+    const match=label.match(portfolio);
+    if(match?.[0]===label)return 'שר ה'+match[2];
+  }
+}
+
+// In a unary definition the declared post and a named office can
+// identify the same participant. No office is inferred from a duty.
+export function officeDefinition(term,holder,field){
+  if(!officeBearer.has(field.key))return;
+  const name=office(holder);
+  if(!name)return;
+  const title=authority.has(term)?term:authority.has('ה'+term)?'ה'+term:
+    /^ה?ממונה על ה?ביצוע$/u.test(term)?'הממונה על הביצוע':null;
+  if(title&&title!==name)return {title,name};
+}
+
+// A classifying noun needs a copula. An adjective after the name of
+// its own subject is already a predicate. Keep prepositional complements
+// and tense-bearing verbs out of both classes.
+const personalClasses=new Set(['אישה','אשה','גבר','זכר','נקבה','רואה חשבון','עורך דין','אסיר','אזרח','תושב']);
+const attributes=set(`מפוקח מפוקחת ביטחוני ביטחונית בטחוני בטחונית טבעי טבעית חוזר חוזרת חמור חמורה
+  ישראלי ישראלית קטן קטנה גדול גדולה מאושר מאושרת מוסדר מוסדרת בנקאי בנקאית מקצועי מקצועית
+  ציבורי ציבורית רגיל רגילה מיועד מיועדת אחראי אחראית עצמאי עצמאית מתמשך מתמשכת`);
+const subjectPrepositions=set('על לגבי בעניין בנושא בדבר');
+const concerning=set('החלטה צו הודעה בקשה מסמך הוראה דיון הליך ערר פנייה הצעה תלונה אישור תביעה דרישה דוח');
+// A complete assertion needs no "condition named ..." wrapper. When
+// there is evidence of tense, a modal or a negation, leave it intact.
+export function nominalLabel(term){
+  return !term.split(' ').some(w=>active.has(w)||passive.has(w)||titleVerb.has(w)||
+    ['יש','אין','לא','אינו','אינה','הוא','היא','ממונה','חל','חלה','הושלם','הושלמה'].includes(w));
+}
+function institutionalClass(type,term){
+  const [first,second,...tail]=term.split(' ');
+  if(!Object.hasOwn(kinds,type)||!kinds[type].has(first)||type===first||multiple.test(term))return false;
+  if(!second)return !['בית','חברת'].includes(first);
+  return !tail.length&&nominalLabel(second)&&!states.has(second)&&
+    !following.has(second)&&!['של','את'].includes(second);
+}
 const titleVerb=set('רשאי חייב מוסמך זכאי רשאית חייבת מוסמכת זכאית נדרש נדרשת');
 const parentKind=set('יחיד עצמאי מאמץ ביולוגי טבעי שכול אומן');
 const generalParty=set('אדם גורם צד גוף');
@@ -249,7 +297,7 @@ export function prose(term,arguments_,deny=false){
   const fields=all.filter(p=>p!==time);
   // Restore common construct-state articles without splitting opaque
   // identifiers into guessed words.
-  term=term.replace(/(^| )שר (בטחון לאומי|הגנה על הסביבה|ביטחון|בטחון|משפטים|אוצר|תחבורה|תיירות|חקלאות|חינוך|כלכלה|פנים|חוץ|משטרה|בריאות|רווחה|עבודה|תקשורת)(?= |$)/u,'$1שר ה$2');
+  term=term.replace(portfolio,'$1שר ה$2');
   const [first,second,...rest]=term.split(' ');
   const one=fields.length===1?fields[0]:null;
   const verb=(actor,t,past=false)=>[token(actor,actor.definite),' ',
@@ -259,6 +307,33 @@ export function prose(term,arguments_,deny=false){
   const actors=fields.filter(p=>p.actor);
   const actor=actors.length===1?actors[0]:null;
   const context=fields.filter(p=>p!==actor);
+  if(one&&!one.constant&&officeBearer.has(one.key)&&one.definite!==term&&office(term))
+    return finish([token(one,one.definite),' ',deny?negative[one.g]:copula[one.g],' ',term]);
+  if(one&&!one.constant&&officeBearer.has(one.key)&&first==='ממונה'&&second==='על'&&
+     rest.length&&!multiple.test(term)&&one.definite!=='הממונה'&&nominalLabel(rest.join(' ')))
+    return finish(verb(one,term.replace(/ על ביצוע$/u,' על הביצוע')));
+  if(one&&!one.constant&&one.actor&&one.type!==term&&
+     (one.type==='אדם'&&personalClasses.has(term)||institutionalClass(one.type,term)))
+    return finish([token(one,one.definite),' ',deny?negative[one.g]:copula[one.g],' ',term]);
+  if(one?.known&&!one.constant&&!one.numeric&&!one.time&&
+     (first===one.type||first===one.definite)&&second&&!rest.length&&
+     (attributes.has(second)||property.has(second)&&!following.has(second))&&agrees(one,second)){
+    if(second==='טבעי'&&first==='אדם')
+      return finish([token(one,one.definite),deny?' אינו ':' הוא ',term]);
+    return finish(verb(one,second));
+  }
+  // The head names one field and the trailing preposition opens a
+  // place for the other. Neither declaration order nor gender assigns
+  // the direction of a relationship between two similar participants.
+  if(fields.length===2&&!rest.length&&subjectPrepositions.has(second)&&
+     fields[0].type!==fields[1].type&&fields.every(p=>!p.constant&&!p.time&&!p.numeric)){
+    const subject=fields.find(p=>concerning.has(p.type)&&(p.type===first||p.definite===first));
+    const object=fields.find(p=>p!==subject);
+    if(subject&&object.known&&!object.type.includes(' ')){
+      const about=subject.g==='f'?'נוגעת':'נוגע';
+      return finish([...verb(subject,about),' ',token(object,object.prep('ל'))]);
+    }
+  }
   // A generic person may be the licensee in "may grant a licence".
   // In the absence of an identified office state the modality and the
   // scope separately. Negating a duty never creates a prohibition.
@@ -462,6 +537,7 @@ export function prose(term,arguments_,deny=false){
     if(one.actor&&one.g==='m'&&active.has(first)&&(!second||!explicitActor.has(second)))
       return finish(verb(one,term,true));
     if((one.person||['גורם','צד'].includes(one.type))&&!states.has(first)&&classifiers.has(first)&&first!==one.type&&
+       !(first==='שר'&&second&&!['ממונה','אחראי','מוסמך'].includes(second)&&!office(term))&&
        (!second||!['לא','או','לפי','אינו','לאחר','את'].includes(second))){
       return finish([token(one,one.definite),' ',deny?negative[one.g]:copula[one.g],' ',term]);
     }

@@ -124,6 +124,20 @@ as its own title. The sentence introduces a list of cumulative conditions
 or alternatives once. A witness or negation keeps its own introduction.
 An independent result sentence can follow the title directly.
 
+With `conclusions: true`, a single definition can name the holder of a
+post directly. The post and the office must refer to the same field.
+They may share a time. A predicate keeps its link to the declaration,
+and a named value keeps its equality test. A further condition, a
+negation or an action by the officeholder requires a fuller reading.
+An identity between two occurrences of the same binding can express
+an unconditional rule. Two fields of the same type remain distinct.
+
+Calendar comparisons recognize a year multiplied by 10000 in either
+order for dates declared in `yearSpans`. The start of a day can be
+compared with an instant declared in `orderedDays` at a scale of 100.
+Only the appropriate half-open bounds can use start-of-period wording.
+The inspector retains the factor order, literal offset and comparison.
+
 The grammar treats a term with no suitable phrase as a named test.
 A single trailing time can accompany the name. Smaller text lists the
 remaining arguments in declaration order. The rendering

@@ -9,7 +9,8 @@ import {bounds,dateBound,dateRestriction,limits,literal,comparison} from './meas
 import {inflect,classify,identityWords,fieldForm} from './inflection.js';
 import {fieldNoun,quantityName} from './fields.js';
 import {form, html, matchesClause, cue} from './layout.js';
-import {participant,prose,eventWords,namedTest,roleLabel,timeNames,quantityNames,pluralNoun,valuePhrase,nominalFact} from './prose.js';
+import {participant,prose,eventWords,namedTest,roleLabel,timeNames,quantityNames,pluralNoun,valuePhrase,nominalFact,
+  officeDefinition,nominalLabel} from './prose.js';
 
 const spaced = s => s.replaceAll('_',' ').replace(/([א-ת])([0-9]{4})(?![0-9])/gu,'$1 $2');
 
@@ -1138,14 +1139,86 @@ function realize(r,lex,plan,{conditionOnly=false,labelledTypes=new Set(),table=n
     return premise(x,'״'+text+'״','התנאי ',cue(' אינו מתקיים'));
   }
 
+  // A post may be defined by an office predicate or by equality with a
+  // named office. Keep the former linked and the latter a literal. Only
+  // a time shared by the post and the holder may move into the heading.
+  function appointment(){
+    if(!lex.prose||lex.word(r.name)||clause.witnesses.length||!r.roles.length||r.roles.length>2)return;
+    const single=r.roles.length===1;
+    let holder;
+    if(shared&&tree.op==='call'){
+      const entry=word(tree);
+      if(!entry)holder=lex.term(tree.call[1]);
+      else if(single)holder=entry.classNoun;
+      else {
+        const pattern=entry.pattern;
+        if(pattern?.order.join()!=='0,1'||pattern.requests.join()!=='definite,at'||
+           pattern.literals[0]||pattern.literals[2])return;
+        holder=/^ הוא (.+) $/u.exec(pattern.literals[1])?.[1];
+      }
+    }else if(single&&tree.op==='equal'&&tree.args[0].slot===0&&tree.args[1].op==='value'){
+      const {sort,value}=tree.args[1];
+      holder=lex.proper(sort,value)?.text??value.replaceAll('_',' ');
+    }
+    if(!holder)return;
+    const post=officeDefinition(lex.term(r.name),holder,participant(lex,bindings[0].sort,refs[0]));
+    if(!post)return;
+    const parts=[{position:0,text:post.title}];
+    if(!single){
+      const at=lex.temporal(bindings[1].sort)&&fieldForm(nounFor(tree.args[1]),'at',true);
+      if(!at)return;
+      parts.push({position:1,text:at});
+    }
+    const heading=conclusion(r,{parts},lex.wording(r.name,'grammar'));
+    if(!heading)return;
+    if(tree.call)return form('clause',['הוא ',mark(tree,post.name,'grammar')],{bindings,conclusion:heading});
+    const {sort,value}=tree.args[1];
+    const fixed=member(lex,sort,value);
+    const body=form('equal',[role(0),'הוא ',fixed.term],{cell:true,member:fixed.item,source:tree.source});
+    return form('clause',[body],{bindings,conclusion:heading});
+  }
   // Membership tables supply a noun phrase, not an "if" condition.
   if(conclusions&&!conditionOnly&&!table){
-    const special=interval()??measuredResult();
+    const special=appointment()??interval()??measuredResult();
     if(special)return special;
   }
   const subject=conclusions&&!conditionOnly&&!table&&tree.op!=='equal'&&!membership(tree)&&
     introduce(r,lex,refs.slice(0,r.roles.length));
   const wrap=(...parts)=>form('clause',parts,{bindings:plan.bindings,conclusion:subject||undefined});
+  if(conclusions&&lex.prose&&!conditionOnly&&!table&&!clause.witnesses.length&&!lex.statement(r.name)){
+    const scope=()=>join(r.roles.map(([,sort],i)=>{
+      const who=participant(lex,sort,refs[i]);
+      return fieldName(who.known?who.definite:refs[i],i);
+    }),'ו');
+    // A single uninflected name sharing the entire heading tuple can
+    // stand as the name of the condition, never as a guessed verb.
+    if(shared&&tree.op==='call'&&!word(tree)&&tree.slots.length&&
+       !(r.roles.length===1&&types[0]==='מקרה')&&nominalLabel(lex.term(tree.call[1]))){
+      const body=point(tree);
+      if(body.text&&body.origin?.wording?.kind==='identifier'){
+        const label=lex.term(tree.call[1]);
+        const term=mark(tree,'״'+label+'״');
+        if(subject)return wrap('אם מתקיים התנאי ',term);
+        return wrap('התנאי לגבי '+scope()+' הוא ',term);
+      }
+    }
+    // A reflexive identity or a comparison of the same literal has a
+    // fixed truth value. Keep both operands and the test in the inspector.
+    const equality=!tree.call&&(tree.op==='equal'||tree.op==='not'&&tree.args);
+    const sameSlot=equality&&tree.args[0].op==='role'&&tree.args[0].slot===tree.args[1].slot;
+    const sameNumber=tree.op==='compare'&&tree.left.op==='value'&&tree.right.op==='value'&&
+      tree.left.value===tree.right.value;
+    if(sameSlot||sameNumber){
+      const always=sameSlot?tree.op==='equal':['≤','=','≥'].includes(tree.test);
+      const text=always?'ללא תנאי נוסף':'התנאי אינו מתקיים לעולם';
+      const lead=always&&subject||!r.roles.length?'':'לגבי '+scope()+', ';
+      const test=sameNumber?
+        form('compare',[literal(tree.left,''),cue(text),literal(tree.right,'')],{value:tree.test,source:tree.source}):
+        form('equal',[role(tree.args[0].slot),text,role(tree.args[1].slot)],{source:tree.source,cell:true});
+      const body=sameSlot&&!always?form('not',[{...test,cell:false,source:tree.source[1]}],{source:tree.source,cell:true}):test;
+      return always?wrap(lead,body):form('clause',[lead,body],{bindings});
+    }
+  }
   if(table){
     const columns=table.columns.length;
     const cells=tree.parts.slice(0,columns).map(t=>{

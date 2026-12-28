@@ -34,10 +34,12 @@ export function meaning(phrase) {
     case 'call': return ['call',value,children];
     // In a calendar expression the day or duration is read before
     // the year or starting date. Restore the exact integer operations.
-    case 'monthDay':
-      if(children.length!==2||nodes[0].kind!=='value'||nodes[1].kind!=='mul'||
-         children[1][1]?.[0]!=='role'||!sameExpression(children[1][2],['value','10000']))return null;
-      return ['add',children[1],children[0]];
+    case 'monthDay': {
+      if(children.length!==2||nodes[0].kind!=='value'||nodes[1].kind!=='mul')return null;
+      const [,a,b]=children[1];
+      const scaled=(role,factor)=>role?.[0]==='role'&&sameExpression(factor,['value','10000']);
+      return scaled(a,b)||scaled(b,a)?['add',children[1],children[0]]:null;
+    }
     case 'anniversary':
       if(children.length!==2||nodes[0].kind!=='value'||nodes[1].kind!=='role')return null;
       return ['add',children[1],['value',nodes[0].value+'0000']];
