@@ -673,10 +673,10 @@ same bindings occupy the same positions. Both tests keep their links.
 Long participant lists and names that differ only by an extra qualifier
 stay on separate lines.
 
-A literal bound on a count can finish the introduction to a list before
-the individual tests appear. The renderer registers the comparisons in
+A literal or variable bound on a count or sum can finish the list
+heading before the individual tests appear. The renderer registers the comparisons in
 source order and places the list after the bound. Thus the comparison
-inside a list item and the comparison on the count have different
+inside a list item and the comparison on the aggregate have different
 inspector targets even if both use the same sign.
 
 Exercise these cases with `node register/check-prose.mjs`,
@@ -693,6 +693,14 @@ witness of the same sort. Inspect the called definition as well as the
 caller. A direct event, a strict bound or mixed grounds need their
 original time wording.
 
+For an inclusive cutoff, `factsBy` in `register/plan.js` checks the
+entire definition. The local time belongs to the event, the public
+time to its bound. A second, excluded occurrence may have its own
+local time but must have the same public bound and participants.
+Denial of the pair keeps the named test. See the [date sharing
+experiment](register/date-sharing.md) for what the planner must
+establish before a time phrase can be shared.
+
 A field name identifies a position. It cannot prove a person's status
 or require different people. Use a directed Hebrew relation only with
 the matching predicate, two distinct references and a complete pair of
@@ -701,7 +709,7 @@ caller has them in the opposite order. An ambiguous call keeps its
 arguments visible. For an attribute, distinguish the entity it names
 from any other participant in the test.
 
-Run the `check-ground-names`, `check-left-dates`, `check-event-phrases`,
+Run the `check-ground-names`, `check-left-dates`, `check-cutoffs`, `check-event-phrases`,
 `check-relationships` and `check-attributes` scripts in `register/` with
 Node (each has extension `.mjs`). They include counterexamples, such
 as an apparent event date that is actually a property.
