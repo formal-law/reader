@@ -136,6 +136,37 @@ export function sharedFrame(rule,lookup,{subsets=false}={}){
   return plan&&(plan.frame==='shared'||(subsets&&plan.frame==='subset'))?plan.tree:null;
 }
 
+// Recognize one occurrence by a cutoff, optionally excluding another
+// occurrence by that same cutoff. Apart from the local instant, every
+// argument must be exactly the corresponding field of the outer call.
+// In particular "no end since the start" needs a different reading.
+export function factsBy(rule,lookup){
+  if(!rule?.clauses||!rule.roles.length)return;
+  const plan=clausePlan(rule,lookup);
+  if(!plan||plan.tree.op!=='and'&&plan.tree.op!=='some')return;
+  const cutoff=rule.roles.length-1;
+  const sort=rule.roles[cutoff][1];
+  function event(parts,local){
+    if(parts.length!==2||local?.sort!==sort)return;
+    const atom=parts.find(t=>t.op==='call'),bound=parts.find(t=>t.op==='compare');
+    if(!atom||!bound||atom.slots.length!==rule.roles.length||
+       !atom.slots.every((s,i)=>s===(i===cutoff?local.slot:i)))return;
+    const {left,right,test}=bound;
+    if(left.op!=='role'||right.op!=='role')return;
+    if(left.slot===local.slot&&right.slot===cutoff&&test==='≤'||
+       right.slot===local.slot&&left.slot===cutoff&&test==='≥')return atom.call[1];
+  }
+  const some=t=>t.op==='some'&&t.body.op==='and'&&event(t.body.parts,t.binding);
+  const terms=plan.tree.op==='and'?plan.tree.parts:[plan.tree];
+  const absence=terms.find(t=>t.op==='not');
+  const excluded=absence?.body&&some(absence.body);
+  if(absence&&!excluded)return;
+  const rest=terms.filter(t=>t!==absence);
+  const count=plan.clause.witnesses.length;
+  const fact=count===1?event(rest,plan.bindings[cutoff+1]):count===0&&rest.length===1&&some(rest[0]);
+  if(fact)return {fact,excluded};
+}
+
 // Does fixing the other arguments leave at most one possible value?
 // Propagate keys through local variables of a single definition. A
 // partial lookup stays partial, even if each later lookup is total.

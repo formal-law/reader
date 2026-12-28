@@ -3,7 +3,7 @@ import {occurrence,template,labelled,conclusion} from './atom.js';
 import {declarations} from './declarations.js';
 import {distinctIntroductions,subjectPlan} from './subjects.mjs';
 import {vocabulary} from './vocabulary.js';
-import {boundedValue,tablePlan,membership,description,eventDate,eventRange,dependencies,valueBinding,projectedPeriods,sharedFacts} from './plan.js';
+import {boundedValue,tablePlan,membership,description,eventDate,eventRange,dependencies,valueBinding,projectedPeriods,sharedFacts,factsBy} from './plan.js';
 import {describe,describeValue} from './descriptions.js';
 import {bounds,dateBound,dateRestriction,limits,literal,comparison} from './measurements.js';
 import {inflect,classify,identityWords,fieldForm} from './inflection.js';
@@ -197,6 +197,44 @@ function atCutoff(declaration,fields,words){
   const f=fields[i];
   const text='נכון ל'+(f.typed?(f.g==='f'?'אותה ':'אותו ')+f.type:f.definite);
   return {...words,parts:[{position:i,text},', ',...words.parts.slice(0,-2)],timeAdverb:undefined};
+}
+
+// A label ending in עד may mean a witness, an inclusive deadline, a
+// strict boundary or a whole interval. Use the event in the definition
+// only when the complete body proves this particular reading. This
+// remains a single link to the helper, with the original argument slots.
+function byCutoff(lex,declaration,term,args,deny){
+  if(!term.endsWith(' עד')||!args.at(-1)?.time||args.length<2||args.length>3||
+     args.some(p=>p.constant||!p.known||p.numeric)||
+     args.slice(0,-1).some(p=>p.time)||args.filter(p=>p.actor).length>1||
+     new Set(args.map(p=>p.type)).size!==args.length)return;
+  // An obligation or permission can depend on a past event without
+  // itself asserting the event. Keep any declared effect visible.
+  if(lex.types.category(declaration?.name)!==undefined)return;
+  const result=factsBy(declaration,lex.lookup);
+  if(!result||deny&&result.excluded)return;
+  const {fact,excluded}=result;
+  if([fact,excluded].some(id=>id&&(lex.word(id)||/[״()]/u.test(lex.term(id))||
+     ![undefined,'Event','State'].includes(lex.types.category(id)))))return;
+  const at=args.length-1,time=args[at];
+  const date=time.typed?(time.g==='f'?'אותה ':'אותו ')+time.type:time.definite;
+  const lead=['עד ',{position:at,text:date},' (כולל) '];
+  const event=lex.term(fact);
+  if(!excluded&&lex.types.category(fact)!=='State'){
+    // Only a complete event can take this time phrase. A state may
+    // hold at some point but cease before the cutoff. Compound labels
+    // can also name their own actor.
+    const verb=eventWords(event,args,at,deny);
+    if(verb?.implicit===at)return {parts:[...lead,...verb.parts.slice(0,-1)],separator:'',kind:'grammar'};
+  }
+  const parts=[...lead,deny?'לא התקיים':'התקיים',' לגבי '];
+  for(let i=0;i<at;i++){
+    if(i)parts.push(' ו');
+    parts.push({position:i,text:args[i].definite});
+  }
+  parts.push(' התנאי ״'+event+'״');
+  if(excluded)parts.push(' ולא התקיים התנאי ״'+lex.term(excluded)+'״');
+  return {parts,separator:'',kind:'identifier'};
 }
 
 // Use the same positive frame on either side of a definition. In the
@@ -473,7 +511,8 @@ function realize(r,lex,plan,{conditionOnly=false,labelledTypes=new Set(),group,t
     const args=x.args.map(q=>participant(lex,q.sort,argument(q),q.op==='value'));
     const term=lex.term(x.call[1]);
     const declaration=lex.lookup(x.call[1]);
-    const words=!word(x)&&prose(term,args,x.op==='not',declaration)||
+    const words=!word(x)&&(prose(term,args,x.op==='not',declaration)||
+      byCutoff(lex,declaration,term,args,x.op==='not'))||
       allowNames&&namedTest(term,args,x.op==='not',standalone,declaration?.roles);
     return words?premise(x,atCutoff(declaration,args,words),'','',words.kind):null;
   }
@@ -1132,7 +1171,7 @@ function realize(r,lex,plan,{conditionOnly=false,labelledTypes=new Set(),group,t
     const parts=asDate?[atom]:[cue('מספרו של'),' ',atom,' בלוח'];
     return form('sum',parts,{value:[[],[amount.variable,amount.sort]],slots:[amount.slot],unit});
   }
-  function aggregate(q,countGroup){
+  function aggregate(q,filterGroup){
     const value=q.locals.map(b=>[b.variable,b.sort]);
     const amount=q.locals.at(-1).slot;
     const body=q.body;
@@ -1144,7 +1183,7 @@ function realize(r,lex,plan,{conditionOnly=false,labelledTypes=new Set(),group,t
       const plural=lex.prose&&pluralNoun(types[amount]);
       const relative=plural&&participant(lex,q.locals[0].sort,types[amount]).g==='f'?
         ' שלגביהן ':' שלגביהם ';
-      const condition=!nominal&&(countGroup??point(body,true));
+      const condition=!nominal&&(filterGroup??point(body,true));
       const parts=nominal?[cue('מספר'),' ',mark(body,fill(body,field.text),'counted')]:
         plural?[cue('מספר'),' ',name(plural),relative,condition]:
         [cue('מספר הערכים מסוג'),' ',name(refs[amount]),' שעבורם ',condition];
@@ -1155,24 +1194,24 @@ function realize(r,lex,plan,{conditionOnly=false,labelledTypes=new Set(),group,t
     const slots=q.locals.map(b=>b.slot);
     const index=slots.length>1?' לכל צירוף של '+join(slots.map(i=>name(refs[i])),'ו')+
       ' שעבורו ':' שעבורם ';
-    return form('sum',[cue('סכום הערכים של'),' ',name(refs[amount]),index,point(body)],
+    return form('sum',[cue('סכום הערכים של'),' ',name(refs[amount]),index,filterGroup??point(body)],
       {value:[value.slice(0,-1),value.at(-1)],slots});
   }
 
   function comparisonPhrase(x){
     const {left,right}=x;
-    if(!lex.prose||left.op!=='count'||right.op!=='value'||!left.body.parts)
+    if(!lex.prose||!['count','sum'].includes(left.op)||!['value','role'].includes(right.op)||!left.body.parts)
       return comparison(x,refs,lex,aggregate,calendarDay);
-    // Keep inline phrases and membership choices. The count and its
-    // threshold precede the list, even if one item has its own bound.
-    const group=point(left.body,true);
+    // A single threshold belongs to the aggregate, even when its
+    // last filter has a bound of its own. Keep inline choices intact.
+    const group=point(left.body,left.op==='count');
     const listed=group.parts[0]?.indicator===intro(group.kind);
     const lead=group.kind==='and'?'מתקיימים כל התנאים הבאים':'מתקיים לפחות אחד מהתנאים הבאים';
     // A shared topic belongs with the items, outside the new heading.
     const body=!listed?group:group.topic?groupList(group.kind,lead,left.body.parts.map(y=>point(y))):
       {...group,parts:[cue(lead),...group.parts.slice(1)]};
     const test=comparison(x,refs,lex,q=>aggregate(q,body),calendarDay);
-    return listed?{...test,countList:body}:test;
+    return listed?{...test,filterList:body}:test;
   }
 
   function across(x){

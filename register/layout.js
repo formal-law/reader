@@ -90,7 +90,7 @@ function declarations(node){
 export function html(phrase, register, annotate) {
   // The callback's keys belong to this rendering alone. Share a
   // description by binding identity within this ground, never by name.
-  const anchors=new WeakMap(),ranges=new WeakMap(),countLists=new WeakMap();
+  const anchors=new WeakMap(),ranges=new WeakMap(),filterLists=new WeakMap();
   function emit(piece,parent,outer=[],anchor,descriptions) {
     if(typeof piece==='string')return piece;
     if(piece.topicSlot!==undefined)return name(piece.text);
@@ -130,17 +130,17 @@ export function html(phrase, register, annotate) {
     // The spoken subject belongs to this description or coordination.
     // Later branches can use the same binding without referring back to it.
     if(piece.kind==='relative'||piece.sharedSubject!==undefined)descriptions=new Map(descriptions);
-    // A literal bound completes the sentence introducing a count's list.
-    // Render in source order so the items keep the count binding and the
+    // The bound completes the heading above an aggregate’s filters.
+    // Render in source order so the items keep the local bindings and the
     // comparison stays outside it. Delay only the colon and list markup.
-    if(piece.countList)countLists.set(piece.countList,null);
+    if(piece.filterList)filterLists.set(piece.filterList,null);
     const parts=piece.parts.map(part=>{
       const text=emit(part,piece,part.indicator===undefined?inner:outer,anchor,descriptions);
       if(part.origin?.anchor)anchor=anchors.get(part);
       return text;
     });
-    if(countLists.has(piece))countLists.set(piece,parts.splice(1).join(''));
-    if(piece.countList)parts.push(countLists.get(piece.countList));
+    if(filterLists.has(piece))filterLists.set(piece,parts.splice(1).join(''));
+    if(piece.filterList)parts.push(filterLists.get(piece.filterList));
     const content=parts.join('');
     const range=ranges.get(piece);
     if(range)return emit(cue(content),range);

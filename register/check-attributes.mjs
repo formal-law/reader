@@ -52,6 +52,22 @@ check('בתפקיד',person,'תפקיד','אדם ב׳ בתפקיד ״א״');
 check('במשרה',field('גורם'),'משרה','הגורם נושא במשרת ״א״');
 check('נושא משרה',person,'משרה','אדם ב׳ אינו נושא במשרת ״א״',true);
 
+check('משרת הכהונה',field('כהונה'),'משרה','הכהונה היא בתפקיד ״א״');
+check('בעל תפקיד',field('כהונה'),'תפקיד','הכהונה אינה בתפקיד ״א״',true);
+check('לתפקיד',field('מינוי'),'תפקיד_במינוי','המינוי הוא לתפקיד ״א״');
+check('למשרה',field('מינוי'),'משרה','המינוי אינו למשרת ״א״',true);
+
+const tenure=field('כהונה'),time=field('מועד'),scope=literal('תחום');
+function say(label,args,deny=false){
+  return prose(label,args,deny)?.parts.map(p=>p.text??p).join('');
+}
+assert.equal(say('רשאי להתפטר בכתב',[tenure,time]),'מותר להתפטר מן הכהונה בכתב באותו מועד');
+assert.equal(say('רשאי לפרוש',[tenure],true),'אין רשות לפרוש מן הכהונה');
+assert.match(say('רשאי להתפטר בכתב',[tenure,request]),/לעניין הכהונה והבקשה/u);
+assert.equal(say('הוראה חלה',[scope,time]),'ההוראה בעניין ״א״ חלה באותו מועד');
+assert.equal(say('חל ההסדר',[time,literal('הסדר')],true),'ההסדר ״א״ אינו חל באותו מועד');
+assert.equal(say('חל הנוסח',[scope,time]),'הנוסח בעניין ״א״ חל באותו מועד');
+
 // Neither a matching fragment nor argument order establishes ownership.
 for(const [term,...fields] of [
   ['מעמדו',person,literal('מעמד_לקוח')],
@@ -60,6 +76,12 @@ for(const [term,...fields] of [
   ['במעמד',field('שירות'),literal('מעמד')],
   ['מסלולו',field('התקשרות'),literal('מסלול')],
   ['במשרה',field('רשות'),literal('משרה')],
+  ['בעל תפקיד',tenure,literal('גוף')],
+  ['לתפקיד',field('מינוי'),literal('כהונה')],
+  ['הוראה חלה',literal('אדם'),time],
+  ['הוראה חלה',scope,request],
+  ['הוראה חלה',scope,time,request],
+  ['חל ההסדר',literal('רשות'),time],
   ['נושא משרה',person,field('תאגיד')],
   ['תכלית',request,literal('תכלית_תשלום')],
   ['תוכן התשובה',request,literal('תוכן_תשובה_נוספת')],

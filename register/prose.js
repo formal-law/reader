@@ -326,6 +326,25 @@ const modality={
   חובה:['חובה','אין חובה'],חייב:['חובה','אין חובה'],חייבת:['חובה','אין חובה']
 };
 
+// The named topic of an enactment need not be an event. In particular
+// "the provision on X applies" says nothing about whether X happened.
+const enactment=new Map([
+  ['הוראה','חלה'],['תקנה','חלה'],['הסדר','חל'],['נוסח','חל'],['תיקון','חל'],['חוק','חל']
+]);
+const matters=set('הלכה תחום נושא עניין');
+function applicability(term,value,deny){
+  if(!value.constant||value.time||value.actor||value.numeric)return;
+  const pair=term.split(' ');
+  if(pair.length!==2)return;
+  const [subject,verb]=['חל','חלה'].includes(pair[0])?pair.reverse():pair;
+  const noun=enactment.has(subject)?subject:subject.replace(/^ה/u,'');
+  if(enactment.get(noun)!==verb)return;
+  const head=value.type.split(' ')[0];
+  if(head!==noun&&!matters.has(head))return;
+  const neg=verb==='חלה'?' אינה ':' אינו ';
+  return ['ה'+noun,head===noun?' ':' בעניין ',token(value,value.definite),deny?neg:' ',verb];
+}
+
 // A period can start or end. A title such as "start of the order"
 // leaves open what changed, and does not establish entry into force.
 const periodsOfTime=set('שירות תקופה כהונה חכירה שכירות דיון ישיבה מאסר שנה עסקה');
@@ -408,6 +427,10 @@ export function prose(term,arguments_,deny=false,declaration){
   const actors=fields.filter(p=>p.actor);
   const actor=actors.length===1?actors[0]:null;
   const context=fields.filter(p=>p!==actor);
+  if(time&&one){
+    const applicable=applicability(term,one,deny);
+    if(applicable)return finish(applicable);
+  }
   if(declaration&&fields.length===2&&!multiple.test(term)&&fields.every(p=>!p.constant)){
     const relation=relationship(term,fields,deny,declaration);
     if(relation)return finish(relation);
@@ -446,6 +469,11 @@ export function prose(term,arguments_,deny=false,declaration){
      !['לא','לו','לה','להם','לפי','ללא','לעניין','לגבי'].includes(second)&&
      !fields.some(p=>p.constant||p.time||p.numeric)&&fields.length<=3&&
      (!actor||generalParty.has(actor.type)&&!roleNames.has(actor.definite.slice(1)))){
+    // A post can be the complement of relinquishing office. Other
+    // actions concerning the same post can be performed by a third party.
+    if(one&&['כהונה','משרה','תפקיד'].includes(one.type)&&
+       ['להתפטר','לפרוש'].includes(second)&&(!rest.length||rest.length===1&&rest[0]==='בכתב'))
+      return finish([modality[first][Number(deny)],' ',second,' מן ',token(one,one.definite),...rest.map(t=>' '+t)]);
     const scope=fields.length?[' לעניין ',...enumerate(fields,'')]:[];
     return finish([modality[first][Number(deny)],' ',[second,...rest].join(' '),...scope]);
   }

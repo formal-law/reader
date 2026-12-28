@@ -21,6 +21,18 @@ export function attribute(term,fields,deny){
   };
   const owned=head=>[head,' ',mention(subject),...tail(head)];
   const [first,second,...rest]=term.split(' ');
+  // A term of office can be identified before its holder starts
+  // serving. Describe the post attached to the term, never an actor
+  // inferred from this pair of fields.
+  if(subject.type==='כהונה'&&['תפקיד','משרה'].includes(value.type)&&
+     ['בעל תפקיד','בעל משרה','משרת הכהונה','תפקיד הכהונה'].includes(term))
+    return [mention(subject),deny?' אינה בתפקיד ':' היא בתפקיד ',mention(value)];
+  if(subject.type==='מינוי'){
+    const role=['תפקיד','תפקיד במינוי'].includes(value.type)&&
+      ['לתפקיד','מינוי לתפקיד','תפקיד המינוי'].includes(term);
+    const post=value.type==='משרה'&&['למשרה','מינוי למשרה','משרת המינוי'].includes(term);
+    if(role||post)return [mention(subject),deny?' אינו ':' הוא ',role?'לתפקיד ':'למשרת ',mention(value)];
+  }
   const construct=second&&!rest.length&&(attributeM.has(first)||attributeF.has(first));
   if(construct&&(second===subject.definite||second===subject.type||second==='ה'+subject.type))
     return owned(first);

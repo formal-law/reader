@@ -68,7 +68,25 @@ const compound=check(limit(count(['and',attended,inner])));
 assert.deepEqual(Array.from(compound.html.matchAll(/data-comparison="([^"]+)" data-logic="(\d+)"/g),
   m=>[m[1],compound.signals[Number(m[2])-1].expr]),[['≥',compound.phrase.parts.at(-1).source],['&lt;',inner]]);
 assert(compound.html.endsWith('</ol>'));
-assert.match(check(limit(count(both),'=',ref(date))).html,/<\/ol> <strong data-comparison="="/);
+assert(check(limit(count(both),'=',ref(date))).html.endsWith('</ol>'));
+const amount=['a','שקלים'],minimum=['m','שקלים'];
+const payment={name:'תשלום',roles:[person,amount,date]};
+const sumLex=lexicon({...doc,inputs:inputs.concat(payment)},{prose:true});
+const filters=['and',call(payment),limit(ref(amount),'>')];
+const total=['sum',[person],amount,filters];
+const test=limit(total,'≥',ref(minimum));
+const summed=check(test,[date,minimum],sumLex);
+assert(summed.html.endsWith('</ol>'));
+assert.match(plain(summed.html.split('<ol')[0]),/סכום הערכים.*כל התנאים הבאים אינו קטן מ־.*:/u);
+assert.deepEqual(summed.calls[0].origin.identities,[2,3,0]);
+assert.equal(summed.signals.at(-1).piece.outer,undefined);
+assert.deepEqual(summed.signals.at(-1).expr,test);
+assert.deepEqual(summed.calls[0].env,[date,minimum,person,amount]);
+assert(!matchesClause(summed.phrase,{body:limit(total,'>',ref(minimum)),witnesses:[]}));
+assert(!matchesClause(summed.phrase,{body:limit(total,'≥',ref(amount)),witnesses:[]}));
+assert(check(limit(total),[date],sumLex).html.endsWith('</ol>'));
+assert.match(check(limit(total,'≥',['add',ref(minimum),['value','1']]),[date,minimum],sumLex).html,
+  /<\/ol> <strong data-comparison="≥"/);
 assert.match(check(limit(count(both)),[date],lexicon(doc)).html,/<\/ol> <strong data-comparison="≥"/);
 assert(!check(limit(count(attended))).html.includes('<ol'));
 console.log('Count headings, comparison order, nested negation and inspector scopes passed.');
