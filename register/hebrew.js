@@ -1273,7 +1273,12 @@ function realize(r,lex,plan,{conditionOnly=false,labelledTypes=new Set(),group,t
           return form('except',[required,cut===1?', ':' ',cue(lead),':',...list(x.parts.slice(cut).map(condition))]);
         }
       }
-      const items=x.parts.map(y=>point(y,false,x.op==='or'));
+      // When every alternative is a pair, use the shortcut only if
+      // all the pairs can be read on a single line. A long or negated
+      // sibling often tests the very same fields in the other direction.
+      const parallel=lex.prose&&x.op==='or'&&x.parts.every(y=>y.op==='and'&&y.parts.length===2);
+      const compact=x.op==='or'&&(!parallel||x.parts.every(y=>assertions(y,true)));
+      const items=x.parts.map(y=>point(y,false,compact));
       return commonTopic(x,items,standalone)??groupList(x.op,intro(x.op),items);
     }
     const inflected=assertion(x)??finite(x);

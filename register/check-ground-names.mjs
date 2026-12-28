@@ -31,6 +31,11 @@ assert.match(options.items[1],/לפני יום הייחוס/u);
 assert.match(options.items[1],/פעם אחת לפני יום הייחוס/u);
 const crossing=read([item,date],[clause(['and',test(item,date),['and',test(item,local),before]],local)],[item,date]);
 assert.match(crossing.text,/יום הייחוס.*תאריך א׳.*תאריך א׳ קודם ליום הייחוס/su);
+const day=['יום','תאריך'],stamp=['ת','תאריך'];
+const unnamed=read([item,stamp],[clause(['and',test(item,stamp),['and',test(item,day),
+  ['compare','≤',ref(day),ref(stamp)]]],day)],[item,stamp]);
+assert.doesNotMatch(unnamed.text,/תאריך יום/u);
+assert.match(unnamed.text,/יום מסוים/u);
 assert.deepEqual(options.calls.map(c=>c.identities),[[0,1],[0,2]]);
 const sender=['שולח','רשות'], recipient=['נמען','רשות'];
 const direction=read([sender,recipient],[clause(test(sender,recipient)),clause(test(recipient,sender))],[sender,recipient]);
@@ -48,6 +53,11 @@ const rows=read([type,date],[option('ראשי'),option('ישיר_או_עקיף')
 assert.match(rows.items[0],/הערך של סוג מיוחד הוא ״ראשי״ וכן התאריך אינו מוקדם מ־1 באפריל 2025/u);
 assert.match(rows.items[1],/מתקיימים כל אלה/u);
 assert.deepEqual(rows.logic.filter(([kind])=>kind==='compare').map(x=>x[2]),[0,1]);
+const pair=label=>['and',['equal',ref(type),value(label)],['compare','≥',ref(date),value('20250401')]];
+const together=read([type,date],[clause(['or',pair('ראשי'),pair('משני')])],[]);
+const separate=read([type,date],[clause(['or',pair('ראשי'),pair('ישיר_או_עקיף')])],[]);
+assert.equal(together.text.match(/ וכן /gu).length,2);
+assert.doesNotMatch(separate.text,/ וכן /u);
 
 // The relative pronoun mentions the time once. Keep its field number
 // even when the template originally spoke the arguments out of order.

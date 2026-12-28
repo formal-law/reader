@@ -832,7 +832,8 @@ export function timeNames(types,bindings,body){
         refs.set(b.slot,named);
         introductions.set(b.slot,noun+' '+b.variable);
       }else if(group.length===2&&['some','witness'].includes(b.scope)){
-        if(interveningDate(body,head,b))continue;
+        // A variable called "day" cannot distinguish a "date day".
+        if(!referenceTimes.has(b.variable)&&interveningDate(body,head,b))continue;
         refs.set(b.slot,noun+(type==='עת'?' זו':' זה'));
         introductions.set(b.slot,noun+(type==='עת'?' מסוימת':' מסוים'));
       }
