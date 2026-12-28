@@ -33,6 +33,21 @@ const uncertain=read([person,other],call('הסכים',other,person));
 assert.deepEqual(uncertain.origins[0].identities,[1,0]);
 assert.equal(uncertain.origins[0].wording.kind,'identifier');
 assert(!uncertain.text.includes('הסכים לאדם'));
+// Two short labels can look like a verb or the adjective "other".
+// Neither introduces an action or an inequality. Keep both bindings.
+{
+  const x=['אחר','אדם'],y=['דן','אדם'];
+  const named=read([x,y],call('הסכים',y,x));
+  assert.match(named.text,/אדם \(דן\).*אדם \(אחר\)/u);
+  assert.deepEqual(named.origins[0].identities,[1,0]);
+  const single=['א','אדם'];
+  const mixed=read([x,single],call('הסכים',single,x));
+  assert.match(mixed.text,/אדם א׳.*אדם \(אחר\)/u);
+  assert(!read([x,app,time],call('הגיש',x,app,time)).text.includes('(אחר)'));
+  const labels=read([x,app,time],['and',call('הגיש',x,app,time),call('הסכים',y,x)],[y]);
+  assert.match(labels.text,/אדם \(אחר\) הגיש את הבקשה/u);
+  assert.deepEqual(labels.origins.map(o=>o.identities),[[0,1,2],[3,0]]);
+}
 const place=['s','מקום'];
 assert(!read([place],call('מינוי_ורשימות',place)).text.includes('המקום הוא מינוי'));
 assert(!read([person],call('תנאי_או_חלופה',person)).html.includes('<ol'));

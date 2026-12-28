@@ -115,6 +115,11 @@ function roleReference(r,lex,{variable,sort},types,labelled){
   const title=roleDescription(type,variable);
   if(title&&![title.title,title.definite].some(t=>lex.term(r.name)===t||types.has(t)))
     return title.definite;
+  // A short Hebrew variable may be a role, an adjective or just an
+  // abbreviation. Mark it as a label on the same person. In particular
+  // it need not assert the qualification being tested.
+  if(labelled&&['אדם','איש'].includes(type)&&/^[א-ת]{2,}$/u.test(variable))
+    return type+' ('+variable+')';
   // In a compound label, "or" and other connectors belong to the
   // name. They must not read as an alternative in the enclosing rule.
   if(labelled&&variable.includes('_')){
@@ -135,7 +140,8 @@ const wordingText=parts=>parts.map(p=>typeof p==='string'?p:p.text??p.parts.join
 // A final modifier or an internal connective could take the "if" of
 // the outer sentence. Keep such claims separate.
 function simple(parts){
-  const text=wordingText(parts);
+  // A single word in a person label cannot introduce a clause.
+  const text=wordingText(parts).replace(/(אדם|איש) \([א-ת]{2,}\)/gu,'$1');
   return !/[,:;()]/u.test(text)&&!/(^|\s)(או|וגם|וכן|אם|אלא|למעט|ובלבד)(\s|$)/u.test(text);
 }
 
