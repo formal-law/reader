@@ -583,3 +583,36 @@ console.log('Direct roles, nominal conditions, reflexive tests and ordered calen
   const application=[inspector,app];
   assert.match(status(application,call('מפקח',...application),application),/המפקח הוא מפקח בבקשה/);
 }
+
+// A change of scope can separate a list of names from its heading.
+// Keep adjacent lists parallel after the interruption. Never treat
+// the new label as an argument or supply a missing second argument.
+{
+  const doc=['d','מסמך'],detail=['s','פרט'],roles=[doc,detail];
+  const inputs=[
+    {name:'ברשימה',roles},{name:'צו_לגילוי',roles},{name:'חתום',roles:[doc]},
+    {name:'רישום_הפוך',roles:[detail,doc]}
+  ];
+  const reading=(bodies,prose=true)=>{
+    const r={name:'קביעה',roles,clauses:bodies.map(body=>({body,witnesses:[]}))};
+    const chosen=lexicon({inputs,relations:[r]},{prose});
+    const calls=[];
+    const result=definition(r,chosen,(node,env,o)=>calls.push(o.identities));
+    return [result.groups.items.map(strip),calls];
+  };
+  const listed=call('ברשימה',doc,detail);
+  const both=['and',listed,call('צו_לגילוי',doc,detail)];
+  const part=call('חתום',doc);
+  const reversed=['and',listed,call('רישום_הפוך',detail,doc)];
+  const topic='לעניין המסמך והפרט';
+  const [items,calls]=reading([both,part,both,both,reversed]);
+  assert.deepEqual(items.map(s=>s.includes(topic)),[false,false,true,true,false]);
+  assert.deepEqual(calls,[[0,1],[0,1],[0],[0,1],[0,1],[0,1],[0,1],[0,1],[1,0]]);
+  assert(!reading([part,both],false)[0].some(s=>s.includes(topic)));
+  assert(!reading([part,['and',listed,['not',call('צו_לגילוי',doc,detail)]]])[0][1].includes(topic));
+  assert(reading([reversed,['or',listed,call('צו_לגילוי',doc,detail)]])[0][1].includes(topic));
+  const restored=['and',part,listed];
+  assert(!reading([restored,both])[0][1].includes(topic));
+  assert(reading([['or',part,listed],both])[0][1].includes(topic));
+  assert(!reading([['or',restored,listed],both])[0][1].includes(topic));
+}

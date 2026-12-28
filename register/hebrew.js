@@ -283,7 +283,21 @@ export function groundSentences(r,lex,{tables=false,conclusions=false,guarded=fa
     }
     group={labels,occupied};
   }
-  const branches=plans.map(p=>realize(r,lex,p,{conditionOnly:true,labelledTypes:labelled,group,table}));
+  // After a change of scope, name the original topic on parallel
+  // lists of bare conditions. Keep the lists short if the preceding
+  // ground already ends by naming the heading fields in order.
+  function endsWithHeading(tree){
+    if(tree.op==='and')return endsWithHeading(tree.parts.at(-1));
+    if(tree.op==='or')return tree.parts.every(endsWithHeading);
+    if(!tree.call)return false;
+    const slots=tree.slots.filter(slot=>slot!==null);
+    return slots.length===labels.length&&slots.every((slot,i)=>slot===i);
+  }
+  let resume=false;
+  const branches=plans.map(p=>{
+    if(p.frame!=='shared')resume=labels.length>1&&!table&&!guarded&&!endsWithHeading(p.tree);
+    return realize(r,lex,p,{conditionOnly:true,labelledTypes:labelled,group,table,resume});
+  });
   if(branches.some(branch=>!branch))return null;
   if(table){
     const headings=table.columns.map(c=>labels[c.slot]+(c.test==='='?'':' ('+limits[c.test]+')'));
@@ -380,7 +394,7 @@ export function sentence(r,lex,conditionOnly=false,conclusions=false) {
   return plan&&realize(r,lex,plan,{conditionOnly,conclusions});
 }
 
-function realize(r,lex,plan,{conditionOnly=false,labelledTypes=new Set(),group,table=null,conclusions=false}){
+function realize(r,lex,plan,{conditionOnly=false,labelledTypes=new Set(),group,table=null,conclusions=false,resume=false}){
   const {tree,env,clause,bindings}=plan;
   const shared=plan.frame==='shared', bound=plan.frame==='explicit';
   const types=bindings.map(b=>lex.sort(b.sort));
@@ -1238,7 +1252,7 @@ function realize(r,lex,plan,{conditionOnly=false,labelledTypes=new Set(),group,t
   // names. Sharing needs identical bindings, not just identical types.
   // A role reversal, constant or two possible agents keeps the details.
   function commonTopic(x,items,standalone){
-    if(!lex.prose||shared||items.length<2)return;
+    if(!lex.prose||items.length<2||shared&&(!resume||x!==tree))return;
     const first=x.parts[0];
     if(!first.call||!first.slots.length||first.slots.includes(null))return;
     const subjects=first.args.map(a=>participant(lex,a.sort,argument(a)));
@@ -1248,7 +1262,10 @@ function realize(r,lex,plan,{conditionOnly=false,labelledTypes=new Set(),group,t
       if(!t.call||word(t)||t.slots.length!==first.slots.length||
          !t.slots.every((s,index)=>s===first.slots[index]))return;
       const atom=t.op==='not'?items[i].parts.find(p=>p?.kind==='call'):items[i];
-      if(atom?.kind!=='call'||!atom.realized||atom.origin.wording.kind!=='identifier')return;
+      if(atom?.kind!=='call')return;
+      if(shared){
+        if(t.op!=='call'||atom.realized)return;
+      }else if(!atom.realized||atom.origin.wording.kind!=='identifier')return;
     }
     const topics=subjects.map((p,i)=>({topicSlot:first.slots[i],text:p.definite}));
     // Two short names in a single list item can stay on one line.
