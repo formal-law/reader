@@ -419,16 +419,19 @@ console.log('Day conversion, shared alternatives, nested roles and strict and in
     assert(matchesClause(plan,row.clauses[0]));
     const result=definition(row,lx,(node,_,o)=>calls.push({node,...o}),undefined,{conclusions:true,topics:true});
     const head=result.conclusion;
-    return {calls,heading:head?.parts.map(p=>p.text??p).join(head.separator),text:strip(result.text)};
+    return {calls,heading:head?.parts.map(p=>p.text??p).join(head.separator),text:strip(result.text),
+      joined:result.continuesHeading};
   }
   const named='שר_בריאות',office=call(named,entity);
   const direct=post(title,[entity],named,office);
   assert.equal(direct.heading,'המפקח');
+  assert(direct.joined);
   assert.equal(direct.text,'הוא שר הבריאות');
   assert.deepEqual(direct.calls.map(x=>x.node),[office]);
   assert.deepEqual(direct.calls[0].identities,[0]);
-  const appointed=post(title,[authority],null,['equal',ref(authority),['value','שר_החוץ']]);
+  const appointed=post(title,[authority],null,['equal',ref(authority),['value','שר_חוץ']]);
   assert.equal(appointed.heading,'המפקח');
+  assert(appointed.joined);
   assert.equal(appointed.text,'הוא שר החוץ');
   assert.equal(appointed.calls.length,0);
   const timed=post(title,[person,time],'portfolio',call('portfolio',person,time),
@@ -448,6 +451,7 @@ console.log('Day conversion, shared alternatives, nested roles and strict and in
   assert(when.calls[0].negative);
   const opaque=post('other',[entity],'תנאי_מסגרת',call('תנאי_מסגרת',entity));
   assert.equal(opaque.text,'התנאי לגבי הגוף הוא ״תנאי מסגרת״');
+  assert(!opaque.joined);
   assert.equal(opaque.calls[0].wording.kind,'identifier');
   const ended=post('other',[app],'הוגשה_בקשה',call('הוגשה_בקשה',app));
   assert(!ended.text.includes('התנאי לגבי'));

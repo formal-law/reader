@@ -140,10 +140,10 @@ function introduce(r,lex,refs){
 
 // A lexical name describes a constant of one sort. Keep its original
 // spelling accessible even for an enumeration or an omitted subject.
-function member(lex,sort,value,{quote=false}={}){
+function member(lex,sort,value,{quote=false,label}={}){
   const proper=lex.proper(sort,value);
   const raw=value.replaceAll('_',' ');
-  const text=proper?.text??(quote?'״'+raw+'״':raw);
+  const text=proper?.text??label??(quote?'״'+raw+'״':raw);
   const title='<bdi class="constant" title="'+esc(value)+'">'+esc(text)+'</bdi>';
   const item={sort,value};
   if(proper)item.wording={text,source:proper.source??'vocabulary'};
@@ -261,6 +261,10 @@ export function definition(r,lex,register,annotate,options){
   if(!groups&&!clause)return null;
   return {
     conclusion:groups?.conclusion??clause?.conclusion,
+    // A grammatical subject and its predicate form one sentence, even
+    // when the predicate starts with a linked value or an inspected test.
+    continuesHeading:!!(clause&&!coverage&&(clause.conclusion||
+      lex.statement(r.name)&&typeof clause.parts[0]==='string'&&clause.parts[0].startsWith('אם '))),
     coverage:coverage&&html(coverage,(n,env,o)=>register(n,env,{...o,coverage:true})),
     groups:groups&&renderGroups(groups,register,annotate),
     text:clause&&html(clause,register,annotate)
@@ -1173,7 +1177,7 @@ function realize(r,lex,plan,{conditionOnly=false,labelledTypes=new Set(),table=n
     if(!heading)return;
     if(tree.call)return form('clause',['הוא ',mark(tree,post.name,'grammar')],{bindings,conclusion:heading});
     const {sort,value}=tree.args[1];
-    const fixed=member(lex,sort,value);
+    const fixed=member(lex,sort,value,{label:post.name});
     const body=form('equal',[role(0),'הוא ',fixed.term],{cell:true,member:fixed.item,source:tree.source});
     return form('clause',[body],{bindings,conclusion:heading});
   }
