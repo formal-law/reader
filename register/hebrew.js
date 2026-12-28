@@ -103,6 +103,18 @@ export function reading(r,lex,register,annotate) {
 function reference(type,v,labelled){
   return labelled?type+' '+v.replaceAll('_',' ')+(/^[א-ת]$/.test(v)?'׳':''):type;
 }
+// A descriptive variable can name a role, but must not silently
+// supply the very classification being defined ("the director is a
+// director") or stand in for the sort of another participant.
+function roleReference(r,lex,{variable,sort},types,labelled){
+  const type=lex.sort(sort);
+  if(labelled&&variable.replaceAll('_',' ')===type){
+    const noun=lex.noun(sort,type,false);
+    if(['m','f'].includes(noun?.agreement))return type+(noun.agreement==='f'?' זו':' זה');
+  }
+  const title=lex.term(r.name)!==variable&&roleLabel(type,variable);
+  if(title&&!types.has(title))return 'ה'+(fieldNoun(title)?.afterPrefix??title);
+}
 // The list after "regarding" names the heading fields, including those
 // not repeated in an individual condition. Never give these positions to
 // a local witness.
@@ -127,6 +139,36 @@ function distinctShortLabels([a,b]){
   return left.some(w=>!right.includes(w))&&right.some(w=>!left.includes(w));
 }
 
+// A delivery may already have happened by the day on which its
+// consequences are tested. Do not say it happened on that day. Require
+// every ground to use the time field solely as the inclusive upper
+// bound of a local time of the same sort.
+function atCutoff(declaration,fields,words){
+  const i=words?.timeAdverb;
+  if(i===undefined||declaration?.coverage||!declaration?.clauses?.length||
+     fields[i]?.constant||words.parts.at(-1)?.position!==i||words.parts.at(-2)!==' ')return words;
+  const [variable,sort]=declaration.roles[i];
+  const mentions=t=>Array.isArray(t)&&(t[0]==='role'?t[1]===variable:t.some(mentions));
+  function soleBound({body,witnesses}){
+    let bound=false;
+    function visit(t){
+      if(t[0]==='and')return visit(t[1])&&visit(t[2]);
+      if(!mentions(t))return true;
+      if(t[0]!=='compare'||!['≤','≥'].includes(t[1]))return false;
+      const [a,b]=t[1]==='≤'?[t[2],t[3]]:[t[3],t[2]];
+      if(b[0]!=='role'||b[1]!==variable||a[0]!=='role'||
+         !witnesses.some(([v,s])=>v===a[1]&&s===sort))return false;
+      bound=true;
+      return true;
+    }
+    return visit(body)&&bound;
+  }
+  if(!declaration.clauses.every(soleBound))return words;
+  const f=fields[i];
+  const text='נכון ל'+(f.typed?(f.g==='f'?'אותה ':'אותו ')+f.type:f.definite);
+  return {...words,parts:[{position:i,text},', ',...words.parts.slice(0,-2)],timeAdverb:undefined};
+}
+
 // Use the same positive frame on either side of a definition. In the
 // conclusion all participants must be introduced, never inherited from
 // a neighbouring clause, a local witness or a particular record.
@@ -143,7 +185,8 @@ function introduce(r,lex,refs){
   if(entry?.classNoun||entry?.adjective)return nouns.length===1?apply(classify(entry,nouns[0],false),'class'):null;
   if(lex.prose&&!entry){
     const fields=r.roles.map(([,sort],i)=>participant(lex,sort,refs[i]));
-    return apply(prose(lex.term(r.name),fields),'grammar');
+    const words=prose(lex.term(r.name),fields);
+    return words&&simple(words.parts)?conclusion(r,atCutoff(r,fields,words),lex.wording(r.name,'grammar')):null;
   }
   return null;
 }
@@ -162,7 +205,7 @@ function member(lex,sort,value,{quote=false,label}={}){
 
 // The caller retains the label and position of each ground. No partial
 // clauses are registered if one branch requires the explicit printer.
-export function groundSentences(r,lex,{tables=false,conclusions=false}={}) {
+export function groundSentences(r,lex,{tables=false,conclusions=false,guarded=false}={}) {
   if(r.coverage||r.clauses.length<2)return null;
   const types=r.roles.map(([,s])=>lex.sort(s));
   const values=r.clauses.map(c=>{
@@ -192,9 +235,25 @@ export function groundSentences(r,lex,{tables=false,conclusions=false}={}) {
     const type=lex.sort(b.sort);
     if(types.includes(type))labelled.add(type);
   }
-  const labels=r.roles.map(([v],i)=>reference(types[i],v,labelled.has(types[i])));
   const table=tables&&tablePlan(plans);
-  const branches=plans.map(p=>realize(r,lex,p,{conditionOnly:true,labelledTypes:labelled,table}));
+  const labels=r.roles.map(([v],i)=>reference(types[i],v,labelled.has(types[i])));
+  // A date can be the only date in one alternative and the reference
+  // date for a local event in another. Choose its name once for the
+  // whole definition. Keep the local bindings private to each plan.
+  let group;
+  if(lex.prose&&!table&&!guarded&&labelled.size){
+    const heads=plans[0].bindings.slice(0,types.length);
+    const slots=heads.concat(plans.flatMap(p=>p.bindings.slice(types.length)))
+      .map(({variable,sort,scope},slot)=>({variable,sort,scope,slot}));
+    const all=slots.map(b=>lex.sort(b.sort)),occupied=new Set(all);
+    const dates=timeNames(all,slots);
+    for(const [i,b] of heads.entries()){
+      if(!labelled.has(types[i]))continue;
+      labels[i]=dates.refs.get(i)??roleReference(r,lex,b,occupied,true)??labels[i];
+    }
+    group={labels,occupied};
+  }
+  const branches=plans.map(p=>realize(r,lex,p,{conditionOnly:true,labelledTypes:labelled,group,table}));
   if(branches.some(branch=>!branch))return null;
   if(table){
     const headings=table.columns.map(c=>labels[c.slot]+(c.test==='='?'':' ('+limits[c.test]+')'));
@@ -267,7 +326,7 @@ export function definition(r,lex,register,annotate,options){
     if(!coverage||!matchesClause(coverage,guard))return null;
   }
   const conclusions=!!options?.conclusions&&!r.coverage;
-  const groups=checkedGroups(head,lex,{...options,conclusions});
+  const groups=checkedGroups(head,lex,{...options,conclusions,guarded:!!coverage});
   let clause=groups?null:checkedSentence(head,lex,conclusions);
   if(options?.topics&&clause&&!r.coverage&&!clause.conclusion&&!lex.statement(r.name)){
     clause=underTitle(clause);
@@ -291,7 +350,7 @@ export function sentence(r,lex,conditionOnly=false,conclusions=false) {
   return plan&&realize(r,lex,plan,{conditionOnly,conclusions});
 }
 
-function realize(r,lex,plan,{conditionOnly=false,labelledTypes=new Set(),table=null,conclusions=false}){
+function realize(r,lex,plan,{conditionOnly=false,labelledTypes=new Set(),group,table=null,conclusions=false}){
   const {tree,env,clause,bindings}=plan;
   const shared=plan.frame==='shared', bound=plan.frame==='explicit';
   const types=bindings.map(b=>lex.sort(b.sort));
@@ -304,7 +363,8 @@ function realize(r,lex,plan,{conditionOnly=false,labelledTypes=new Set(),table=n
   // A single-ground rule may name its own fields more precisely than
   // their sorts. Locals and repeated sorts retain their binding labels.
   const fields=!conditionOnly&&lex.word(r.name)?.fields;
-  const times=lex.prose&&!conditionOnly&&timeNames(types,bindings);
+  const times=lex.prose&&(!conditionOnly||group)&&timeNames(types,bindings,clause.body);
+  const occupied=group?.occupied??new Set(types);
   const counts=lex.prose&&!conditionOnly?quantityNames(plan,lex):null;
   // Retain the bare title only when it actually names this binding.
   // An initial ה on an arbitrary field name need not be an article.
@@ -321,19 +381,15 @@ function realize(r,lex,plan,{conditionOnly=false,labelledTypes=new Set(),table=n
     return ' כך ש';
   }
   const refs=bindings.map(({variable:v},i)=>{
+    if(group&&i<r.roles.length)return group.labels[i];
     const labelled=labelledTypes.has(types[i])||separate.has(i);
     const local=fields&&!labelled&&i<r.roles.length&&Object.hasOwn(fields,v)&&fields[v];
-    // A variable named after the very classification being defined
-    // cannot supply the subject of that definition ("the director is
-    // a director"). Introduce the person by type instead.
-    const title=lex.prose&&!conditionOnly&&lex.term(r.name)!==v&&roleLabel(types[i],v);
-    const same=lex.prose&&!conditionOnly&&labelled&&v.replaceAll('_',' ')===types[i]&&lex.noun(bindings[i].sort,types[i],false);
-    const known=same&&(['m','f'].includes(same.agreement))&&types[i]+(same.agreement==='f'?' זו':' זה');
-    const chosen=local||times?.refs?.get(i)||counts?.get(i)||known;
+    const chosen=local||times?.refs?.get(i)||counts?.get(i);
     if(chosen)return chosen;
-    if(title&&!types.includes(title)){
-      const text='ה'+(fieldNoun(title)?.afterPrefix??title);
-      titles.set(i,roleNoun(types[i],text));
+    const text=lex.prose&&(!conditionOnly||group&&labelled)&&roleReference(r,lex,bindings[i],occupied,labelled);
+    if(text){
+      const title=roleNoun(types[i],text);
+      if(title)titles.set(i,title);
       return text;
     }
     return reference(types[i],v,labelled);
@@ -349,6 +405,7 @@ function realize(r,lex,plan,{conditionOnly=false,labelledTypes=new Set(),table=n
   }
   function mark(x,words,construction){
     const atom=occurrence(x,words,plan,refs);
+    if(words.timeAdverb!==undefined)atom.timeAdverb=words.timeAdverb;
     const wording=lex.wording(x.call[1],construction);
     const embedded=word(x)?.embedded;
     if(embedded){
@@ -371,9 +428,10 @@ function realize(r,lex,plan,{conditionOnly=false,labelledTypes=new Set(),table=n
     if(!lex.prose||!x.call||!x.args.length)return null;
     const args=x.args.map(q=>participant(lex,q.sort,argument(q),q.op==='value'));
     const term=lex.term(x.call[1]);
-    const words=!word(x)&&prose(term,args,x.op==='not')||
+    const declaration=lex.lookup(x.call[1]);
+    const words=!word(x)&&prose(term,args,x.op==='not',declaration)||
       allowNames&&namedTest(term,args,x.op==='not',standalone);
-    return words?premise(x,words,'','',words.kind):null;
+    return words?premise(x,atCutoff(declaration,args,words),'','',words.kind):null;
   }
   // An ordered subset has no repeated sorts or constants. Name the
   // actual participants without assigning a grammatical agent to any
@@ -571,16 +629,19 @@ function realize(r,lex,plan,{conditionOnly=false,labelledTypes=new Set(),table=n
   // item. Each branch must still be a complete, unambiguous sentence.
   function assertions(x,alternative){
     if(x.parts.length>4)return null;
-    const pair=lex.prose&&alternative&&x.op==='and'&&x.parts.length===2;
+    // Each ground is itself an alternative, with its own citation.
+    // Keep a bound variable's introduction outside this shortcut.
+    const ground=conditionOnly&&x===tree&&r.clauses.length>1&&!table&&!clause.witnesses.length;
+    const pair=lex.prose&&(alternative||ground)&&x.op==='and'&&x.parts.length===2;
     if(x!==tree&&!pair&&(!lex.prose||x.parts.some(t=>t.op!=='compare')))return null;
     // A short list may include an ordinary date or numeric boundary and
     // an identified office. No nested connectives or unworded constants.
-    const plain=y=>y.op==='equal'&&y.args[0].op==='role'&&nounFor(y.args[0])&&
-      y.args[1].op==='value'&&(nounFor(y.args[1])||pair&&simple([argument(y.args[1])]))||
+    const plain=y=>y.op==='equal'&&y.args[0].op==='role'&&y.args[1].op==='value'&&
+      (pair?simple([argument(y.args[1])]):nounFor(y.args[0])&&nounFor(y.args[1]))||
       y.op==='compare'&&y.left.op==='role'&&y.right.op==='value'&&
         (lex.countNoun(y.left.sort)||dateBound(lex,y.left.sort,y.right.value,y.test));
     if(!x.parts.every(y=>y.call||plain(y)))return null;
-    const terms=x.parts.map(point);
+    const terms=x.parts.map(t=>point(t));
     let size=0;
     for(const [i,term] of terms.entries()){
       if(!x.parts[i].call){
@@ -941,6 +1002,26 @@ function realize(r,lex,plan,{conditionOnly=false,labelledTypes=new Set(),table=n
   function relativeTest(x,slot,body){
     const atom=body.kind==='not'?body.parts.find(p=>p.kind==='call'):body;
     const link=relativeLink(slot);
+    // In "there is a day on which ...", the relative already supplies
+    // the time. Move only a marked adverb of this very call. A date
+    // that is the value of a property must remain in the predicate.
+    if(lex.prose&&x.call&&lex.temporal(bindings[slot].sort)&&
+       x.args.filter(a=>lex.temporal(a.sort)).length===1&&x.slots.includes(slot)){
+      const pattern=atom?.origin?.wording.kind==='pattern'&&word(x)?.[x.op==='not'?'negativePattern':'pattern'];
+      const at=pattern?.requests?.at(-1)==='at'?pattern.order.at(-1):atom?.timeAdverb;
+      // Templates end in a literal (possibly empty). Generated
+      // adverbs end in the argument itself.
+      const end=atom?.parts.at(-1)===''?-2:-1;
+      if(at!==undefined&&x.slots[at]===slot&&atom.parts.at(end)?.position===at&&
+         typeof atom.parts.at(end-1)==='string'&&atom.parts.at(end-1).endsWith(' ')){
+        const pronoun={...role(slot,link.trim()),position:at};
+        const parts=atom.parts.slice(0,end);
+        parts[parts.length-1]=parts.at(-1).trimEnd();
+        const mentions=atom.origin.mentions.with(at,link.trim());
+        const revised={...atom,origin:{...atom.origin,mentions},parts:[pronoun,' ',...parts]};
+        return [' ',signed(x,revised)];
+      }
+    }
     if(!lex.prose||!x.call||atom?.origin?.wording.kind!=='identifier')return [link,body];
     // A time without an adverb in the test still needs "when".
     if(lex.temporal(bindings[slot].sort)&&atom.detailFrom!==undefined)return [link,body];

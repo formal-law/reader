@@ -6,6 +6,8 @@ export const limits={'<':'קטן ממש מהערך הנקוב','≤':'לכל ה�
 export const tests={'<':'קטן מ־','≤':'אינו עולה על ','=':'שווה ל־','≥':'אינו קטן מ־','>':'גדול מ־'};
 export const datePredicate={'<':'חל לפני ','≤':'אינו מאוחר מ־','=':'חל ב־','≥':'אינו מוקדם מ־','>':'חל אחרי '};
 export const calendarTests={'<':'לפני ','≤':'לא יאוחר מ־','=':'ביום ','≥':'לא לפני ','>':'אחרי '};
+const reversedTest={'<':'>','≤':'≥','=':'=','≥':'≤','>':'<'};
+const startOrder={'≤':'אינה מאוחרת מ','>':'מאוחרת מ'};
 const operations={add:'ועוד',sub:'פחות',mul:'כפול'};
 const months='ינואר פברואר מרץ אפריל מאי יוני יולי אוגוסט ספטמבר אוקטובר נובמבר דצמבר'.split(' ');
 function calendarText(value){
@@ -41,10 +43,11 @@ export function dateRestriction(lex,test){
   const row=lex.lookup(test.call[1]);
   if(row.coverage||row.clauses?.length!==1)return;
   const [[variable,sort]]=row.roles,[clause]=row.clauses;
-  const [kind,op,left,right]=clause.body;
-  if(clause.witnesses.length||kind!=='compare'||left[0]!=='role'||left[1]!==variable||
-     right[0]!=='value')return;
-  const day=calendarText(boundDay(lex,sort,right[1],op));
+  const [kind,operator,left,right]=clause.body;
+  if(clause.witnesses.length||kind!=='compare')return;
+  const [role,value,op]=left[0]==='value'?[right,left,reversedTest[operator]]:[left,right,operator];
+  if(role[0]!=='role'||role[1]!==variable||value[0]!=='value')return;
+  const day=calendarText(boundDay(lex,sort,value[1],op));
   if(!day)return;
   const sign=test.op==='not'?{'<':'≥','≤':'>','>':'≤','≥':'<'}[op]:op;
   return {'<':'לפני '+day,'≤':'לא יאוחר מ־'+day,'=':'ב־'+day,
@@ -134,8 +137,7 @@ function calendarComparison(x,subject,lex,refs){
     return {term:form('monthDay',[date,' ',unit],{source:q.source})};
   }
   const a=endpoint(left,right,true),b=endpoint(right,left,false);
-  const start={'≤':'אינה מאוחרת מ','>':'מאוחרת מ'};
-  if(a?.day)return compare(x,a.term,subject(right),start);
+  if(a?.day)return compare(x,a.term,subject(right),startOrder);
   if(b?.day)return compare(x,subject(left),b.term,left.sort==='עת'?
     {'<':'קודמת ל','≥':'אינה מוקדמת מ'}:{'<':'קודם ל','≥':'אינו מוקדם מ'});
   if(!a||!b||a.role&&b.role||a.sort&&b.sort&&a.sort!==b.sort)return;
@@ -145,8 +147,8 @@ function calendarComparison(x,subject,lex,refs){
     return compare(x,a.term,b.term,ops);
   }
   const suffix=b.role||b.boundary?'':'־';
-  if(a.boundary)return compare(x,a.term,b.term,{[x.test]:start[x.test]+suffix});
-  const ops={'<':'חל לפני ','≤':'חל לא יאוחר מ'+suffix,'=':b.role?'חל באותו יום כמו ':'חל ב־','≥':'חל לא לפני ','>':'חל אחרי '};
+  if(a.boundary)return compare(x,a.term,b.term,{[x.test]:startOrder[x.test]+suffix});
+  const ops={'<':'חל לפני ','≤':'אינו מאוחר מ'+suffix,'=':b.role?'חל באותו יום כמו ':'חל ב־','≥':'אינו מוקדם מ'+suffix,'>':'חל אחרי '};
   return compare(x,a.term,b.term,ops);
 }
 export function comparison(x,refs,lex,aggregate,calendarDay,agreement){
@@ -183,11 +185,22 @@ export function comparison(x,refs,lex,aggregate,calendarDay,agreement){
   }
   const shifted=lex.prose&&calendarComparison(x,subject,lex,refs);
   if(shifted)return shifted;
+  if(left.op==='value'&&right.op==='role'){
+    // Only the eligibility check reads the bound from the role's
+    // perspective. Speak and inspect both operands in source order.
+    const date=dateBound(lex,right.sort,left.value,reversedTest[x.test]);
+    if(date){
+      const start=left.value.length===10;
+      const words=start?startOrder:
+        {'<':'חל לפני ','≤':'אינו מאוחר מ','=':'הוא ','≥':'אינו מוקדם מ','>':'חל אחרי '};
+      return compare(x,literal(left,start?'תחילת יום '+date:date),subject(right),words);
+    }
+  }
   if(left.op==='role'&&right.op==='value'){
     const date=dateBound(lex,left.sort,right.value,x.test);
     if(date){
       const words=left.sort==='עת'?{'<':'חלה לפני ','≤':'אינה מאוחרת מ־','=':'חלה ביום ','≥':'אינה מוקדמת מ־','>':'חלה אחרי '}:
-        lex.orderedDay(left.sort)?datePredicate:
+        lex.prose||lex.orderedDay(left.sort)?datePredicate:
         {'<':'חל לפני ','≤':'חל לא יאוחר מ־','=':'חל ביום ','≥':'חל לא לפני ','>':'חל אחרי '};
       return compare(x,subject(left),literal(right,date),words);
     }

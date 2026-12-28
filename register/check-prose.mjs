@@ -183,7 +183,7 @@ const amount=n=>['value',String(n)];
 const dates={calendar:['תאריך'],yearSpans:['תאריך'],durations:{שנים:{one:'שנה אחת',two:'שנתיים',many:'שנים'}}};
 const deadline=(n,factor=10000)=>example([date,year],[],['compare','≤',ref(date),
   ['add',['mul',ref(year),amount(factor)],amount(n)]],dates);
-assert.match(deadline(131).text,/לא יאוחר מ־31 בינואר באותה שנה/);
+assert.match(deadline(131).text,/אינו מאוחר מ־31 בינואר באותה שנה/);
 assert(!matchesClause(deadline(131).plan,deadline(130).clause));
 for(const input of [deadline(229),deadline(230),deadline(131,100),deadline(1332)])
   assert.match(input.text,/כפול/);
@@ -478,7 +478,7 @@ console.log('Day conversion, shared alternatives, nested roles and strict and in
   const when=(lhs,test,rhs,dict=dates)=>example([year,date],[],['compare',test,lhs,rhs],dict);
   const before=when(ref(date),'<',march);
   assert.match(before.text,/חל לפני 15 במרץ באותה שנה/);
-  assert.match(when(march,'≤',ref(date)).text,/15 במרץ באותה שנה חל לא יאוחר/);
+  assert.match(when(march,'≤',ref(date)).text,/15 במרץ באותה שנה אינו מאוחר/);
   assert(!matchesClause(before.plan,deadline(315).clause));
   assert.match(when(ref(date),'<',['add',scale,amount(10000)]).text,/לפני תחילת השנה הבאה/);
   assert.match(when(scale,'≤',ref(date)).text,/תחילת השנה אינה מאוחרת מהתאריך/);

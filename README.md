@@ -675,3 +675,26 @@ inspector targets even if both use the same sign.
 Exercise these cases with `node register/check-prose.mjs`,
 `node register/check-introductions.mjs`, `node register/check-identities.mjs`
 and `node register/check-count-lists.mjs`.
+
+### Dates and people in Hebrew
+
+Keep a reference date stable across alternatives. A local event may
+have its own name, or need a separate label when a mention of the
+reference date intervenes. The condition “as of” is appropriate when
+every ground uses the time only as an inclusive upper bound on a local
+witness of the same sort. Inspect the called definition as well as the
+caller. A direct event, a strict bound or mixed grounds need their
+original time wording.
+
+A field name identifies a position. It cannot prove a person's status
+or require different people. Use a directed Hebrew relation only with
+the matching predicate, two distinct references and a complete pair of
+roles in the called declaration. Follow those positions even if the
+caller has them in the opposite order. An ambiguous call keeps its
+arguments visible. For an attribute, distinguish the entity it names
+from any other participant in the test.
+
+Run the `check-ground-names`, `check-left-dates`, `check-event-phrases`,
+`check-relationships` and `check-attributes` scripts in `register/` with
+Node (each has extension `.mjs`). They include counterexamples, such
+as an apparent event date that is actually a property.

@@ -2,6 +2,8 @@
 // sentence. The predicate and its arguments are data. A frame must account
 // for every argument, including literals, before it can be printed.
 import {quantityName} from './fields.js';
+import {attribute} from './attributes.js';
+import {relationship} from './relationships.js';
 const set=words=>new Set(words.trim().split(/\s+/u));
 const people=set(`אדם איש עובד שופט עוסק מנהל מפקח מפקד חייל שוטר מבוטח בעלים קטין נציג חבר מועמד מבקש משיב תובע נתבע
   חייב זכאי נותן מקבל מעסיק לקוח צרכן מנהיג אזרח רופא מציע עובד_מדינה בעל_רישיון`);
@@ -170,6 +172,7 @@ export function participant(lex,sort,label,constant=false){
     return p+(p==='מ'?'':' ')+definite;
   };
   return {sort,type,key,actor,person,constant,known:!!known,typed,g,time,definite,prep,
+    calendar:time&&lex.calendar?.(sort)===true,lookup:lex.lookup,
     numeric:numbering.has(key),context:contexts.has(key),document:documents.has(key)};
 }
 
@@ -234,10 +237,6 @@ const holders={
 };
 const classified=set(`מסמך רישיון רשיון דירה מקום אישור פריט עניין נכס הליך תיק תחום היתר בקשה תעודה החלטה
   רכב זכות מעשה עבירה רשומה פוליסה חברה רשות חנות מוצר אדם שירות מוסד גוף תאגיד תקנה זהות`);
-// Agreement follows the head of the construct, even when the possessor
-// and the literal have different genders. These are property names.
-const attributeM=set('אופן סוג תאריך מועד תוקף נושא שם מעמד סכום שיעור גובה מקום תחום מקור מין עניין מסלול ענף תוכן סיווג סעיף ייעוד');
-const attributeF=set('סיבת עילת תוצאת תקופת דרגת מהות מטרת צורת דרך תכלית זהות שיטת');
 const actorRole=set('מנהל מבקש נמען בעל מעסיק עובד מפקח אחראי נהג מציע חייב זכאי תובע נושה נאמן צד נציג יזם');
 // A verb followed by an office can name the appointing authority.
 // Even a sole person argument may be the appointee. Require an explicit
@@ -301,27 +300,92 @@ const modality={
   חובה:['חובה','אין חובה'],חייב:['חובה','אין חובה'],חייבת:['חובה','אין חובה']
 };
 
+// A period can start or end. A title such as "start of the order"
+// leaves open what changed, and does not establish entry into force.
+const periodsOfTime=set('שירות תקופה כהונה חכירה שכירות דיון ישיבה מאסר שנה עסקה');
+const expiring=set('חכירה כהונה היתר רישיון רשיון תעודה צו');
+const endpointVerbs={
+  תחילת:['החל','החלה'],סיום:['הסתיים','הסתיימה'],סוף:['הסתיים','הסתיימה'],
+  תום:['תם','תמה'],פקיעת:['פקע','פקעה']
+};
+const eventAgreement=new Map([['חכירה','f'],['דבר','m'],['העתק','m'],['נקודה','f'],['סדרה','f']]);
+function explicitEvent(subject,head,noun,timed){
+  const g=subject.known?subject.g:eventAgreement.get(subject.type);
+  if(!g||subject.constant||subject.time||subject.numeric)return;
+  const matches=word=>word===subject.type||subject.typed&&word===subject.definite;
+  if(passive.has(noun)&&!property.has(noun)&&matches(head)&&agrees({g},noun))return noun;
+  if(!timed||!matches(noun)||!Object.hasOwn(endpointVerbs,head)||!['m','f'].includes(g))return;
+  const types=head==='פקיעת'?expiring:periodsOfTime;
+  if(types.has(subject.type))return endpointVerbs[head][g==='f'?1:0];
+}
+
+// A dangling "on the day" can be supplied by a single calendar
+// argument. Require a complete assertion with the same participants
+// after removal. "On time" can be a substantive condition.
+function datedAssertion(term,args,fields,time,deny,declaration){
+  if(!time.calendar||!['תאריך','יום'].includes(time.type)||!fields.length||
+     fields.some(p=>!p.known||p.constant||p.numeric)||new Set(fields.map(p=>p.type)).size!==fields.length)return;
+  const stem=term.slice(0,term.lastIndexOf(' '));
+  const key=stem.replaceAll(' ','_');
+  if(time.lookup?.(key)||term.endsWith(' בתאריך')&&time.lookup?.(key+'_ביום')||multiple.test(stem)||
+     /(^| )(ביום|בתאריך|במועד|לא|אינו|אינה|אין|טרם)( |$)/u.test(stem))return;
+  const one=fields.length===1&&fields[0];
+  if(one&&(stem===one.type||stem===one.definite)&&datedActivities.has(one.type)){
+    const parts=[token(one,one.definite),deny?' לא ':' ',datedActivities.get(one.type),...adverb(time)];
+    return {...words(parts),timeAdverb:time.position,event:true};
+  }
+  // A second date marker was excluded above, so the grammar is
+  // consulted only once for the shorter form.
+  const claim=prose(stem,args,deny,declaration);
+  if(claim?.timeAdverb===time.position)return claim;
+}
+
 // Build from the resolved reading of a symbol, never the source citation.
 // Syntax that could make an embedded "or" a connective remains a named
 // test. No inferred reading overrides a supplied vocabulary entry.
-export function prose(term,arguments_,deny=false){
+export function prose(term,arguments_,deny=false,declaration){
   if(!arguments_.length||!term||/[{}()"״׳]|\d{3,}/u.test(term))return null;
   const all=arguments_.map((a,position)=>({...a,position}));
   const times=all.filter(p=>p.time);
   const time=times.length===1&&!times[0].constant?times[0]:null;
   const fields=all.filter(p=>p!==time);
+  const one=fields.length===1?fields[0]:null;
+  const day=time&&/ (ביום|בתאריך)$/u.test(term);
+  const dated=day&&datedAssertion(term,arguments_,fields,time,deny,declaration);
+  if(day&&!dated)return null;
+  if(dated?.event)return dated;
   // Restore common construct-state articles without splitting opaque
   // identifiers into guessed words.
   term=term.replace(portfolio,'$1שר ה$2');
   const [first,second,...rest]=term.split(' ');
-  const one=fields.length===1?fields[0]:null;
   const verb=(actor,t,past=false)=>[token(actor,actor.definite),' ',
     deny?(past?'לא ':negative[actor.g]+' '):'',t];
-  const finish=parts=>({...words([...parts,...adverb(time)]),timeAdverb:time?.position});
+  const finish=parts=>{
+    if(dated){
+      const original=parts.filter(p=>typeof p!=='string');
+      const revised=dated.parts.filter(p=>typeof p!=='string'&&p.position!==time.position);
+      return original.length===revised.length&&original.every((p,i)=>
+        p.position===revised[i].position&&p.text===revised[i].text)?dated:null;
+    }
+    return {...words([...parts,...adverb(time)]),timeAdverb:time?.position};
+  };
+  if(!day&&one&&second&&!rest.length){
+    const event=explicitEvent(one,first,second,time);
+    if(event){
+      // Do not collapse distinct declarations with and without the article.
+      const bare=event===second?one.type+' '+event:first+' '+one.type;
+      if(term!==bare&&one.lookup?.(bare.replaceAll(' ','_')))return null;
+      return {...finish(verb(one,event,true)),event:true};
+    }
+  }
   const positive=parts=>deny?null:finish(parts);
   const actors=fields.filter(p=>p.actor);
   const actor=actors.length===1?actors[0]:null;
   const context=fields.filter(p=>p!==actor);
+  if(declaration&&fields.length===2&&!multiple.test(term)&&fields.every(p=>!p.constant)){
+    const relation=relationship(term,fields,deny,declaration);
+    if(relation)return finish(relation);
+  }
   if(one&&!one.constant&&officeBearer.has(one.key)&&one.definite!==term&&office(term))
     return finish([token(one,one.definite),' ',deny?negative[one.g]:copula[one.g],' ',term]);
   if(one&&!one.constant&&officeBearer.has(one.key)&&first==='ממונה'&&second==='על'&&
@@ -386,14 +450,9 @@ export function prose(term,arguments_,deny=false){
   if(first==='עד'&&!second&&one?.person&&!one.constant&&one.type!==first)
     return finish([token(one,one.definite),' ',deny?negative[one.g]:copula[one.g],' עד']);
   if(!multiple.test(term)&&fields.length===2){
-    // A property with a literal value: e.g. "type of permit".
-    const subject=fields.find(p=>!p.constant&&(second===p.definite||second===p.type||second==='ה'+p.type));
     const value=fields.find(p=>p.constant);
-    if(subject&&value&&!rest.length&&(attributeM.has(first)||attributeF.has(first))){
-      const f=attributeF.has(first);
-      return finish([first,' ',token(subject,subject.definite),deny?(f?' אינה ':' אינו '):(f?' היא ':' הוא '),
-        token(value,value.definite)]);
-    }
+    const property=value&&attribute(term,fields,deny);
+    if(property)return finish(property);
     // A possessive suffix alone is insufficient. The second field must
     // actually name the attribute, e.g. a type or a type of document.
     if(value&&!second){
@@ -493,15 +552,10 @@ export function prose(term,arguments_,deny=false){
     const scope=fields.length?[' בנוגע ',...enumerate(fields,'ל')]:[];
     return finish([first,deny?' לא ':' ',[second,...rest].join(' '),...scope]);
   }
-  if(time&&one?.actor&&!one.constant&&actorRole.has(first)&&one.type!==first&&
+  if(time&&one?.actor&&!one.constant&&(actorRole.has(first)||first==='חבר')&&one.type!==first&&
      (second==='במועד'||second==='בתאריך')&&!rest.length)
     return finish([token(one,one.definite),' ',deny?negative[one.g]:copula[one.g],' ',first]);
 
-  // With an explicit subject in the name, there is no need to
-  // guess which field supplied it, even in a negative statement.
-  if(one?.known&&!one.constant&&first===one.type&&passive.has(second)&&
-     agrees(one,second)&&!rest.length)
-    return finish(verb(one,second,true));
   if(one?.person&&!one.constant&&one.g==='m'&&term==='חדל לכהן')
     return finish(verb(one,term,true));
   if(actor?.person&&!actor.constant&&actor.g==='m'&&context.length===1&&!context[0].constant){
@@ -670,7 +724,7 @@ export function eventWords(term,args,position,deny,range=false){
     // A state can hold at some instant without holding continuously
     // until the cutoff. Make that existential choice explicit.
     const head=term.split(' ')[0];
-    if(!deny&&range&&!passive.has(head)&&!active.has(head)&&!occurrences.has(head))
+    if(!deny&&range&&!phrase.event&&!passive.has(head)&&!active.has(head)&&!occurrences.has(head))
       parts.push(field.g==='f'?' בעת כלשהי':' במועד כלשהו');
     parts.push({position,text:''});
     return {...phrase,implicit:position,parts};
@@ -707,7 +761,8 @@ export function namedTest(term,arguments_,deny,standalone){
   // conditions. In an "if" or a relative clause supply the verb as well.
   // The preposition identifies the topic, never the actor of the label.
   if(simple&&topics.length&&(!time||timed))
-    return words([deny||standalone?label:name,' לגבי ',...enumerate(topics,''),...adverb(time)],'identifier');
+    return {...words([deny||standalone?label:name,' לגבי ',...enumerate(topics,''),...adverb(time)],'identifier'),
+      timeAdverb:time?.position};
   const parts=timed?[label,...adverb(time)]:[label];
   const details=timed?topics:args;
   if(!details.length)return words(parts,'identifier');
@@ -718,6 +773,7 @@ export function namedTest(term,arguments_,deny,standalone){
 // tests. A local day is not necessarily different from the reference day.
 const events=set(`לידה פרישה תשלום מינוי רישום התחלה תחילה סיום בדיקה הגשה מסירה הוצאה אישור פתיחה ביטול פרסום פקיעה
   חתימה העברה הודעה החלטה אירוע מעשה פנייה שינוי פעולה קבלה עסקה`);
+const referenceTimes=set('יום תאריך מועד רגע עת זמן בעת ביום נכון_ליום מתי');
 // A nominal alternative names an occurrence, not an instruction to
 // assign the first person in its signature as the agent. Keep an "or"
 // inside a noun phrase inside that one linked label.
@@ -734,7 +790,25 @@ export function nominalFact(term){
   return {label,stem,document:documents.has(stem),event:events.has(stem)};
 }
 
-export function timeNames(types,bindings){
+// A repeated "this day" can pick up a more recent date instead. Look
+// within the local's own scope, ignoring a mention before "there is a
+// day". Use the original nodes, not variable spellings in other scopes.
+function interveningDate(body,head,local){
+  if(!head.uses?.length||!local.uses?.length)return false;
+  let competing=false;
+  function visit(node,inside){
+    if(!Array.isArray(node))return false;
+    if(!inside&&node[0]==='some'&&node[1]===local.variable)inside=true;
+    if(inside&&node[0]==='role'){
+      if(head.uses.includes(node))competing=true;
+      return competing&&local.uses.includes(node);
+    }
+    return node.some(child=>visit(child,inside));
+  }
+  return visit(body,local.scope==='witness');
+}
+
+export function timeNames(types,bindings,body){
   const refs=new Map(),introductions=new Map();
   for(const type of new Set(types.filter(t=>temporal.has(t)))){
     const group=bindings.filter(b=>types[b.slot]===type);
@@ -745,7 +819,12 @@ export function timeNames(types,bindings){
     const noun=day?'יום':type==='עת'?'עת':type==='רגע'?'רגע':'מועד';
     const title=b=>events.has(b.variable)?noun+' ה'+b.variable:null;
     const head=heads[0];
-    refs.set(head.slot,title(head)??noun+' הייחוס');
+    // Keep a descriptive parameter such as "new day". It can be an
+    // output of a calculation rather than the day of a query.
+    const v=head.variable;
+    const generic=!/^[א-ת][א-ת_]+$/u.test(v)||referenceTimes.has(v);
+    const label=v.startsWith(type+'_')?v:type+' '+v;
+    refs.set(head.slot,title(head)??(generic?noun+' הייחוס':label.replaceAll('_',' ')));
     for(const b of group){
       if(b===head)continue;
       const named=title(b);
@@ -753,6 +832,7 @@ export function timeNames(types,bindings){
         refs.set(b.slot,named);
         introductions.set(b.slot,noun+' '+b.variable);
       }else if(group.length===2&&['some','witness'].includes(b.scope)){
+        if(interveningDate(body,head,b))continue;
         refs.set(b.slot,noun+(type==='עת'?' זו':' זה'));
         introductions.set(b.slot,noun+(type==='עת'?' מסוימת':' מסוים'));
       }
