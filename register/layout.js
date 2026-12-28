@@ -90,7 +90,7 @@ function declarations(node){
 export function html(phrase, register, annotate) {
   // The callback's keys belong to this rendering alone. Share a
   // description by binding identity within this ground, never by name.
-  const anchors=new WeakMap(),ranges=new WeakMap();
+  const anchors=new WeakMap(),ranges=new WeakMap(),countLists=new WeakMap();
   function emit(piece,parent,outer=[],anchor,descriptions) {
     if(typeof piece==='string')return piece;
     if(piece.topicSlot!==undefined)return name(piece.text);
@@ -130,11 +130,18 @@ export function html(phrase, register, annotate) {
     // The spoken subject belongs to this description or coordination.
     // Later branches can use the same binding without referring back to it.
     if(piece.kind==='relative'||piece.sharedSubject!==undefined)descriptions=new Map(descriptions);
-    const content=piece.parts.map(part=>{
+    // A literal bound completes the sentence introducing a count's list.
+    // Render in source order so the items keep the count binding and the
+    // comparison stays outside it. Delay only the colon and list markup.
+    if(piece.countList)countLists.set(piece.countList,null);
+    const parts=piece.parts.map(part=>{
       const text=emit(part,piece,part.indicator===undefined?inner:outer,anchor,descriptions);
       if(part.origin?.anchor)anchor=anchors.get(part);
       return text;
-    }).join('');
+    });
+    if(countLists.has(piece))countLists.set(piece,parts.splice(1).join(''));
+    if(piece.countList)parts.push(countLists.get(piece.countList));
+    const content=parts.join('');
     const range=ranges.get(piece);
     if(range)return emit(cue(content),range);
     return piece.cell?emit(cue(content),piece,outer):content;

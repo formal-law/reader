@@ -135,24 +135,36 @@ export function roleLabel(type,variable){
   return null;
 }
 
+// The grammatical head is the displayed role. An authority (f.) may
+// be identified as the sender (m.) or as the committee (f.).
+const titles=new Map([...roleNames].map(title=>{
+  const afterPrefix=title==='ועדה'?'וועדה':title;
+  return ['ה'+afterPrefix,{title,afterPrefix,agreement:feminine.has(title)?'f':'m'}];
+}));
+export function roleNoun(type,text){
+  const entry=titles.get(text);
+  return entry&&roleLabel(type,entry.title)?entry:null;
+}
+
 export function participant(lex,sort,label,constant=false){
   const type=lex.sort(sort),key=type.replaceAll(' ','_');
   const typed=label===type;
   const proper=constant||!typed;
-  const g=lex.noun(sort,type,false)?.agreement??(feminine.has(key)?'f':plural.has(key)?'mp':pluralF.has(key)?'fp':'m');
+  const noun=lex.noun(sort,type,false);
+  const role=constant?null:roleNoun(type,label);
+  const g=role?.agreement??noun?.agreement??(feminine.has(key)?'f':plural.has(key)?'mp':pluralF.has(key)?'fp':'m');
   const person=people.has(key),actor=person||actors.has(key);
   const time=temporal.has(type)&&lex.temporal(sort);
   const known=actor||time||contexts.has(key)||documents.has(key)||ordinary.has(key)||numbering.has(key)||
-    feminine.has(key)||plural.has(key)||pluralF.has(key)||lex.noun(sort,type,false);
+    feminine.has(key)||plural.has(key)||pluralF.has(key)||noun;
   const base=type==='ועדה'?'וועדה':type;
-  const noun=lex.noun(sort,type,false);
   const definite=proper?label:noun?.definite??(type.includes(' ')?type:'ה'+base);
   const prep=p=>{
     if(p==='')return definite;
     if(p==='ב'||p==='ל'||p==='כ'){
       if(constant)return p+label;
       if(typed)return p+(noun?.afterPrefix??base);
-      if(label.startsWith('ה')&&roleNames.has(label.slice(1)))return p+label.slice(1);
+      if(role)return p+role.afterPrefix;
       return p+label;
     }
     return p+(p==='מ'?'':' ')+definite;
@@ -222,7 +234,10 @@ const holders={
 };
 const classified=set(`מסמך רישיון רשיון דירה מקום אישור פריט עניין נכס הליך תיק תחום היתר בקשה תעודה החלטה
   רכב זכות מעשה עבירה רשומה פוליסה חברה רשות חנות מוצר אדם שירות מוסד גוף תאגיד תקנה זהות`);
-const attribute=set('אופן סוג סיבת עילת תוצאת תאריך מועד תוקף תקופת נושא שם דרגת מעמד סכום שיעור גובה מקום תחום מהות מקור');
+// Agreement follows the head of the construct, even when the possessor
+// and the literal have different genders. These are property names.
+const attributeM=set('אופן סוג תאריך מועד תוקף נושא שם מעמד סכום שיעור גובה מקום תחום מקור מין עניין מסלול ענף תוכן סיווג סעיף ייעוד');
+const attributeF=set('סיבת עילת תוצאת תקופת דרגת מהות מטרת צורת דרך תכלית זהות שיטת');
 const actorRole=set('מנהל מבקש נמען בעל מעסיק עובד מפקח אחראי נהג מציע חייב זכאי תובע נושה נאמן צד נציג יזם');
 // A verb followed by an office can name the appointing authority.
 // Even a sole person argument may be the appointee. Require an explicit
@@ -372,12 +387,21 @@ export function prose(term,arguments_,deny=false){
     return finish([token(one,one.definite),' ',deny?negative[one.g]:copula[one.g],' עד']);
   if(!multiple.test(term)&&fields.length===2){
     // A property with a literal value: e.g. "type of permit".
-    const subject=fields.find(p=>!p.constant&&(second===p.definite||second===p.type));
+    const subject=fields.find(p=>!p.constant&&(second===p.definite||second===p.type||second==='ה'+p.type));
     const value=fields.find(p=>p.constant);
-    if(subject&&value&&!rest.length&&attribute.has(first)){
-      const f=['סיבת','עילת','תוצאת','תקופת','דרגת','מהות'].includes(first);
+    if(subject&&value&&!rest.length&&(attributeM.has(first)||attributeF.has(first))){
+      const f=attributeF.has(first);
       return finish([first,' ',token(subject,subject.definite),deny?(f?' אינה ':' אינו '):(f?' היא ':' הוא '),
         token(value,value.definite)]);
+    }
+    // A possessive suffix alone is insufficient. The second field must
+    // actually name the attribute, e.g. a type or a type of document.
+    if(value&&!second){
+      const owner=fields.find(p=>!p.constant&&p.known&&!p.numeric&&!p.time);
+      const type=first==='סוגו'||first==='סוגה'||first==='מסוג'?'סוג':
+        first==='מינו'||first==='מינה'?'מין':null;
+      if(owner&&type&&(value.type===type||value.type===type+' '+owner.type))
+        return finish([type,' ',token(owner,owner.definite),deny?' אינו ':' הוא ',token(value,value.definite)]);
     }
     // The label itself can identify the possessor without an inferred
     // actor. Neither the position of the field nor its gender suffices.
@@ -673,11 +697,17 @@ export function namedTest(term,arguments_,deny,standalone){
   // or a pair of actors could instead express a directed relationship.
   const time=args.at(-1)?.time?args.at(-1):null;
   const topics=time?args.slice(0,-1):args;
-  const timed=time&&topics.length<=2&&args.every(p=>!p.constant&&p.known)&&
+  const simple=topics.length<=2&&args.every(p=>!p.constant&&p.known)&&
     !topics.some(p=>p.time||p.numeric)&&topics.filter(p=>p.actor).length<=1&&
-    new Set(topics.map(p=>p.type)).size===topics.length&&
+    new Set(topics.map(p=>p.type)).size===topics.length;
+  const timed=time&&simple&&
     !/(^| )(לפי|של|בין|ביום|ביום זה|מועד|בתאריך|מיום|מ|עד|לפני|לאחר|תאריך|זמן|אחרי|במועד)$/u.test(term);
   const label=deny?'התנאי '+name+' אינו מתקיים':standalone?'מתקיים התנאי '+name:multiple.test(term)?name:term;
+  // Inside an enumerated list the lead already says that these are
+  // conditions. In an "if" or a relative clause supply the verb as well.
+  // The preposition identifies the topic, never the actor of the label.
+  if(simple&&topics.length&&(!time||timed))
+    return words([deny||standalone?label:name,' לגבי ',...enumerate(topics,''),...adverb(time)],'identifier');
   const parts=timed?[label,...adverb(time)]:[label];
   const details=timed?topics:args;
   if(!details.length)return words(parts,'identifier');

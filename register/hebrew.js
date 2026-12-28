@@ -9,7 +9,7 @@ import {bounds,dateBound,dateRestriction,limits,literal,comparison} from './meas
 import {inflect,classify,identityWords,fieldForm} from './inflection.js';
 import {fieldNoun,quantityName} from './fields.js';
 import {form, html, matchesClause, cue} from './layout.js';
-import {participant,prose,eventWords,namedTest,roleLabel,timeNames,quantityNames,pluralNoun,valuePhrase,nominalFact,
+import {participant,prose,eventWords,namedTest,roleLabel,roleNoun,timeNames,quantityNames,pluralNoun,valuePhrase,nominalFact,
   officeDefinition,nominalLabel} from './prose.js';
 
 const spaced = s => s.replaceAll('_',' ').replace(/([א-ת])([0-9]{4})(?![0-9])/gu,'$1 $2');
@@ -28,6 +28,8 @@ export function lexicon(doc,dict={},analyzeKeys) {
     return fields.get(s);
   }
   const noun=(s,text,labelled)=>{
+    const role=dict.prose&&labelled&&roleNoun(sort(s),text);
+    if(role)return {text,labelled,agreement:role.agreement,afterPrefix:role.afterPrefix};
     const n=Object.hasOwn(dict.nouns??{},s)?dict.nouns[s]:field(s);
     if(!n)return null;
     return {text,labelled,agreement:typeof n==='string'?n:n.agreement,
@@ -115,6 +117,14 @@ const wordingText=parts=>parts.map(p=>typeof p==='string'?p:p.text??p.parts.join
 function simple(parts){
   const text=wordingText(parts);
   return !/[,:;()]/u.test(text)&&!/(^|\s)(או|וגם|וכן|אם|אלא|למעט|ובלבד)(\s|$)/u.test(text);
+}
+
+// Keep near-duplicates on separate lines so a single extra qualifier
+// is easy to spot. This affects layout alone, never the choice of words.
+function distinctShortLabels([a,b]){
+  if(a.length+b.length>60)return false;
+  const left=a.split(' '),right=b.split(' ');
+  return left.some(w=>!right.includes(w))&&right.some(w=>!left.includes(w));
 }
 
 // Use the same positive frame on either side of a definition. In the
@@ -230,6 +240,11 @@ function underTitle(clause){
   const group=body?.parts?.[0]?.indicator;
   if(!rest.length&&opening.endsWith('אם ')&&['and','or'].includes(body?.kind)&&group===intro(body.kind)){
     const lead=body.kind==='and'?'התנאים המצטברים':'די באחד מאלה';
+    // The heading fields belong to this whole list, including any
+    // field absent from one of its items. Move the intact field markup.
+    const ending=', אם ';
+    if(body.kind==='and'&&opening.startsWith('לעניין ')&&opening.endsWith(ending))
+      return {...clause,parts:[{...body,parts:[cue(lead),' ',opening.slice(0,-ending.length),...body.parts.slice(1)]}]};
     return {...clause,parts:[opening.slice(0,-3),{...body,parts:[cue(lead),...body.parts.slice(1)]}]};
   }
   const lead=opening.replace(/^(לעניין .*?, )?אם /u,'$1הכלל חל אם ');
@@ -291,11 +306,16 @@ function realize(r,lex,plan,{conditionOnly=false,labelledTypes=new Set(),table=n
   const fields=!conditionOnly&&lex.word(r.name)?.fields;
   const times=lex.prose&&!conditionOnly&&timeNames(types,bindings);
   const counts=lex.prose&&!conditionOnly?quantityNames(plan,lex):null;
-  const introduction=slot=>name(times?.introductions?.get(slot)??refs[slot]);
+  // Retain the bare title only when it actually names this binding.
+  // An initial ה on an arbitrary field name need not be an article.
+  const titles=new Map();
+  const introduction=slot=>name(times?.introductions?.get(slot)??titles.get(slot)?.title??refs[slot]);
   function relativeLink(slot){
     if(!lex.prose)return ' כך ש';
     const type=types[slot];
     if(lex.temporal(bindings[slot].sort))return type==='עת'?' שבה ':' שבו ';
+    const role=titles.get(slot);
+    if(role)return role.agreement==='f'?' שלגביה ':' שלגביו ';
     if(type==='אדם'||type==='גורם'||type==='צד')return ' שלגביו ';
     if(type==='חברה'||type==='רשות'||type==='ועדה')return ' שלגביה ';
     return ' כך ש';
@@ -309,7 +329,14 @@ function realize(r,lex,plan,{conditionOnly=false,labelledTypes=new Set(),table=n
     const title=lex.prose&&!conditionOnly&&lex.term(r.name)!==v&&roleLabel(types[i],v);
     const same=lex.prose&&!conditionOnly&&labelled&&v.replaceAll('_',' ')===types[i]&&lex.noun(bindings[i].sort,types[i],false);
     const known=same&&(['m','f'].includes(same.agreement))&&types[i]+(same.agreement==='f'?' זו':' זה');
-    return local||times?.refs?.get(i)||counts?.get(i)||known||(title&&!types.includes(title)?'ה'+title:reference(types[i],v,labelled));
+    const chosen=local||times?.refs?.get(i)||counts?.get(i)||known;
+    if(chosen)return chosen;
+    if(title&&!types.includes(title)){
+      const text='ה'+(fieldNoun(title)?.afterPrefix??title);
+      titles.set(i,roleNoun(types[i],text));
+      return text;
+    }
+    return reference(types[i],v,labelled);
   });
   // Two disjoint scopes can bind the same spelling independently.
   if(new Set(refs.slice(0,env.length)).size!==env.length||
@@ -340,12 +367,12 @@ function realize(r,lex,plan,{conditionOnly=false,labelledTypes=new Set(),table=n
   const explicit=x=>labelled('״'+lex.term(x.call[1])+'״',names(x));
   const nounFor=q=>q.op==='value'?lex.proper(q.sort,q.value):
     lex.noun(q.sort,refs[q.slot],refs[q.slot]!==types[q.slot]);
-  function spoken(x,allowNames){
+  function spoken(x,allowNames,standalone){
     if(!lex.prose||!x.call||!x.args.length)return null;
     const args=x.args.map(q=>participant(lex,q.sort,argument(q),q.op==='value'));
     const term=lex.term(x.call[1]);
     const words=!word(x)&&prose(term,args,x.op==='not')||
-      allowNames&&namedTest(term,args,x.op==='not',x===tree);
+      allowNames&&namedTest(term,args,x.op==='not',standalone);
     return words?premise(x,words,'','',words.kind):null;
   }
   // An ordered subset has no repeated sorts or constants. Name the
@@ -540,14 +567,16 @@ function realize(r,lex,plan,{conditionOnly=false,labelledTypes=new Set(),table=n
     return form(x.op,sequence(words,cue(connective),x.op==='or'?cue(connective):', '));
   }
   // Keep every field and every negation attached to its original call.
-  // Inline short, complete assertions only at the root of the condition.
-  function assertions(x){
+  // A short pair of complete assertions can also occupy a single list
+  // item. Each branch must still be a complete, unambiguous sentence.
+  function assertions(x,alternative){
     if(x.parts.length>4)return null;
-    if(x!==tree&&(!lex.prose||x.parts.some(t=>t.op!=='compare')))return null;
+    const pair=lex.prose&&alternative&&x.op==='and'&&x.parts.length===2;
+    if(x!==tree&&!pair&&(!lex.prose||x.parts.some(t=>t.op!=='compare')))return null;
     // A short list may include an ordinary date or numeric boundary and
     // an identified office. No nested connectives or unworded constants.
     const plain=y=>y.op==='equal'&&y.args[0].op==='role'&&nounFor(y.args[0])&&
-      y.args[1].op==='value'&&nounFor(y.args[1])||
+      y.args[1].op==='value'&&(nounFor(y.args[1])||pair&&simple([argument(y.args[1])]))||
       y.op==='compare'&&y.left.op==='role'&&y.right.op==='value'&&
         (lex.countNoun(y.left.sort)||dateBound(lex,y.left.sort,y.right.value,y.test));
     if(!x.parts.every(y=>y.call||plain(y)))return null;
@@ -563,7 +592,7 @@ function realize(r,lex,plan,{conditionOnly=false,labelledTypes=new Set(),table=n
         !simple(atom.parts))return null;
       size+=wordingText(atom.parts).length;
     }
-    if(size>135)return null;
+    if(size>(pair?95:135))return null;
     const connective=x.op==='or'?' או ':' וכן ';
     return form(x.op,sequence(terms,cue(connective),x.op==='or'?cue(connective):', '));
   }
@@ -894,7 +923,8 @@ function realize(r,lex,plan,{conditionOnly=false,labelledTypes=new Set(),table=n
     if(!atom)return null;
     let rangeAnchor;
     const range=bounds.map(({t,left,endpoint,lower,inclusive},i)=>{
-      const link=lower?(inclusive?'החל מ־':'אחרי '):(i?'ו':'')+(inclusive?'עד ':'לפני ');
+      const from=/^[א-ת]/u.test(refs[endpoint.slot])?'החל מ':'החל מ־';
+      const link=lower?(inclusive?from:'אחרי '):(i?'ו':'')+(inclusive?'עד ':'לפני ');
       const field=role(endpoint.slot,name(refs[endpoint.slot]));
       rangeAnchor??=field;
       const boundary=role(b.slot);
@@ -904,6 +934,20 @@ function realize(r,lex,plan,{conditionOnly=false,labelledTypes=new Set(),table=n
     });
     const period=sequence(range,' ');
     return {body:form('and',first?[atom,' ',...period]:[...period,' ',atom]),rangeAnchor};
+  }
+
+  // A sole participant can be named by the relative pronoun itself.
+  // With other fields present the test states the participants in full.
+  function relativeTest(x,slot,body){
+    const atom=body.kind==='not'?body.parts.find(p=>p.kind==='call'):body;
+    const link=relativeLink(slot);
+    if(!lex.prose||!x.call||atom?.origin?.wording.kind!=='identifier')return [link,body];
+    // A time without an adverb in the test still needs "when".
+    if(lex.temporal(bindings[slot].sort)&&atom.detailFrom!==undefined)return [link,body];
+    if(x.slots.length!==1||x.slots[0]!==slot||link===' כך ש')return [' כך ש',body];
+    const label='התנאי ״'+lex.term(x.call[1])+'״';
+    const words=x.op==='not'?label+' אינו מתקיים':'מתקיים '+label;
+    return [' ',premise(x,{parts:[{position:0,text:link.trim()},words]},'','','identifier')];
   }
 
   function quantified(x,negative=false,continuation=false){
@@ -931,14 +975,18 @@ function realize(r,lex,plan,{conditionOnly=false,labelledTypes=new Set(),table=n
     }else if(restriction){
       // Only the body of this universal is an implication. No assertion
       // is made that anyone satisfies its antecedent.
-      const condition=point({...guard,op:'call',antecedent:true});
-      parts.push(name(refs[slot]),', ',form('implies',[cue('אם'),' ',condition,', ',cue('אז'),' ',point(result)]));
+      const condition=point({...guard,op:'call',antecedent:true},true);
+      parts.push(introduction(slot),', ',form('implies',[cue('אם'),' ',condition,', ',cue('אז'),' ',point(result,true)]));
     }else if(relative){
       parts.push(relative.content);
     }else if(bounded){
       parts.push(bounded.content);
     }else{
-      parts.push(introduction(slot),exists?(continuation?' כך ש':relativeLink(slot)):x.body.parts?' ':' מתקיים ש',point(x.body));
+      const body=point(x.body,true);
+      parts.push(introduction(slot));
+      if(continuation)parts.push(' כך ש',body);
+      else if(exists)parts.push(...relativeTest(x.body,slot,body));
+      else parts.push(x.body.parts||lex.prose&&x.body.call?' ':' מתקיים ש',body);
     }
     if(continuation)return bind([cue(chain?', ':' ו'),...parts]);
     if(negative)return form('not',[cue(chain?'אין צירוף של':'אין'),' ',bind(parts)]);
@@ -959,7 +1007,7 @@ function realize(r,lex,plan,{conditionOnly=false,labelledTypes=new Set(),table=n
     const parts=asDate?[atom]:[cue('מספרו של'),' ',atom,' בלוח'];
     return form('sum',parts,{value:[[],[amount.variable,amount.sort]],slots:[amount.slot],unit});
   }
-  function aggregate(q){
+  function aggregate(q,countGroup){
     const value=q.locals.map(b=>[b.variable,b.sort]);
     const amount=q.locals.at(-1).slot;
     const body=q.body;
@@ -969,9 +1017,12 @@ function realize(r,lex,plan,{conditionOnly=false,labelledTypes=new Set(),table=n
       const nominal=field&&body.slots[slot]===amount&&body.slots.filter(i=>i===amount).length===1&&
         !body.slots.includes(null);
       const plural=lex.prose&&pluralNoun(types[amount]);
+      const relative=plural&&participant(lex,q.locals[0].sort,types[amount]).g==='f'?
+        ' שלגביהן ':' שלגביהם ';
+      const condition=!nominal&&(countGroup??point(body,true));
       const parts=nominal?[cue('מספר'),' ',mark(body,fill(body,field.text),'counted')]:
-        plural?[cue('מספר'),' ',name(plural),' שלגביהם ',point(body)]:
-        [cue('מספר הערכים מסוג'),' ',name(refs[amount]),' שעבורם ',point(body)];
+        plural?[cue('מספר'),' ',name(plural),relative,condition]:
+        [cue('מספר הערכים מסוג'),' ',name(refs[amount]),' שעבורם ',condition];
       return form('count',parts,{value:value[0],slot:amount});
     }
     const day=calendarDay(q);
@@ -981,6 +1032,22 @@ function realize(r,lex,plan,{conditionOnly=false,labelledTypes=new Set(),table=n
       ' שעבורו ':' שעבורם ';
     return form('sum',[cue('סכום הערכים של'),' ',name(refs[amount]),index,point(body)],
       {value:[value.slice(0,-1),value.at(-1)],slots});
+  }
+
+  function comparisonPhrase(x){
+    const {left,right}=x;
+    if(!lex.prose||left.op!=='count'||right.op!=='value'||!left.body.parts)
+      return comparison(x,refs,lex,aggregate,calendarDay);
+    // Keep inline phrases and membership choices. The count and its
+    // threshold precede the list, even if one item has its own bound.
+    const group=point(left.body,true);
+    const listed=group.parts[0]?.indicator===intro(group.kind);
+    const lead=group.kind==='and'?'מתקיימים כל התנאים הבאים':'מתקיים לפחות אחד מהתנאים הבאים';
+    // A shared topic belongs with the items, outside the new heading.
+    const body=!listed?group:group.topic?groupList(group.kind,lead,left.body.parts.map(y=>point(y))):
+      {...group,parts:[cue(lead),...group.parts.slice(1)]};
+    const test=comparison(x,refs,lex,q=>aggregate(q,body),calendarDay);
+    return listed?{...test,countList:body}:test;
   }
 
   function across(x){
@@ -1001,7 +1068,8 @@ function realize(r,lex,plan,{conditionOnly=false,labelledTypes=new Set(),table=n
     if(!group)return null;
     const {exclude,rows}=group;
     const first=rows[0].role;
-    const words=identityWords(nounFor(first),exclude);
+    const noun=nounFor(first);
+    const words=identityWords(noun,exclude);
     const subject=words?.subject??'הערך של '+refs[first.slot];
     const verb=words?.verb??(exclude?'אינו':'הוא');
     const items=rows.map(({role:ref,value,left},i)=>{
@@ -1013,8 +1081,12 @@ function realize(r,lex,plan,{conditionOnly=false,labelledTypes=new Set(),table=n
     });
     if(!exclude&&items.length<=3)
       return form('or',[esc(subject+' '+verb)+' ',...sequence(items,cue(' או '))]);
-    const lead=esc(subject+' '+verb+' '+(words?.one??'אחד')+' מאלה');
-    return groupList(x.op,lead,items);
+    // A plural name cannot be "one of" the entries. The value of
+    // the field is singular even when its label is plural.
+    const lead=lex.prose&&['mp','fp'].includes(noun?.agreement)?
+      'הערך של '+subject+(exclude?' אינו':' הוא')+' אחד מאלה':
+      subject+' '+verb+' '+(words?.one??'אחד')+' מאלה';
+    return groupList(x.op,esc(lead),items);
   }
   function identity(x){
     const neg=x.op==='not';
@@ -1022,10 +1094,23 @@ function realize(r,lex,plan,{conditionOnly=false,labelledTypes=new Set(),table=n
     const names=x.args.map(argument);
     const constant=x.args.find(q=>q.op==='value');
     const fixed=constant&&member(lex,constant.sort,constant.value,{quote:true});
-    const words=fixed&&left.op==='role'&&identityWords(nounFor(left),neg);
+    // Use the same neutral subject as a list of alternatives when
+    // the field has no reviewed agreement. The value is not a noun cue.
+    const words=fixed&&left.op==='role'&&(identityWords(nounFor(left),neg)??
+      (lex.prose&&{subject:'הערך של '+names[0],verb:neg?'אינו':'הוא'}));
     const side=(q,i)=>q.op==='role'?role(q.slot,name(names[i])):fixed.term;
     if(lex.prose&&!fixed&&left.sort===right.sort){
-      const test=form('equal',[side(left,0),neg?' שונה מ־':' זהה ל־',side(right,1)]);
+      const noun=nounFor(left),other=nounFor(right);
+      const subject=fieldForm(noun,'definite')??names[0];
+      // ל absorbs a title's article, מ retains it. A label beginning
+      // with ה may instead start with the noun itself, as in הוראה א׳.
+      let label=names[1];
+      if(other)label=neg?fieldForm(other,'definite')??label:other.afterPrefix??label;
+      if(/^ועדה(?: |$)/u.test(label))label='ו'+label;
+      const prefix=(neg?'מ':'ל')+(/^[א-ת]/u.test(label)?'':'־');
+      const adjective=noun?.agreement==='mp'?(neg?'שונים':'זהים'):
+        noun?.agreement==='fp'?(neg?'שונות':'זהות'):(neg?'שונה':'זהה');
+      const test=form('equal',[role(left.slot,name(subject)),' '+adjective+' ',role(right.slot,name(prefix+label))]);
       return {...(neg?form('not',[test]):test),cell:true,source:x.source};
     }
     if(words){
@@ -1041,7 +1126,7 @@ function realize(r,lex,plan,{conditionOnly=false,labelledTypes=new Set(),table=n
   // Say the participants once for a list of otherwise uninflected
   // names. Sharing needs identical bindings, not just identical types.
   // A role reversal, constant or two possible agents keeps the details.
-  function commonTopic(x,items){
+  function commonTopic(x,items,standalone){
     if(!lex.prose||shared||items.length<2)return;
     const first=x.parts[0];
     if(!first.call||!first.slots.length||first.slots.includes(null))return;
@@ -1052,9 +1137,19 @@ function realize(r,lex,plan,{conditionOnly=false,labelledTypes=new Set(),table=n
       if(!t.call||word(t)||t.slots.length!==first.slots.length||
          !t.slots.every((s,index)=>s===first.slots[index]))return;
       const atom=t.op==='not'?items[i].parts.find(p=>p?.kind==='call'):items[i];
-      if(atom?.kind!=='call'||atom.detailFrom===undefined||atom.origin.wording.kind!=='identifier')return;
+      if(atom?.kind!=='call'||!atom.realized||atom.origin.wording.kind!=='identifier')return;
     }
     const topics=subjects.map((p,i)=>({topicSlot:first.slots[i],text:p.definite}));
+    // Two short names in a single list item can stay on one line.
+    // A word such as "or" inside a name is never a cue.
+    if(!standalone&&topics.length<=2&&items.length===2&&x.parts.every(t=>t.op==='call')&&
+       distinctShortLabels(x.parts.map(t=>lex.term(t.call[1])))){
+      const labels=x.parts.map(t=>mark(t,'״'+lex.term(t.call[1])+'״','identifier'));
+      const both=x.op==='and';
+      return form(x.op,['לגבי ',...sequence(topics,' ו'),' ',
+        cue(both?'מתקיימים שני התנאים':'מתקיים לפחות אחד משני התנאים'),' ',
+        ...sequence(labels,cue(both?' ו':' או '))],{topic:true});
+    }
     const tests=x.parts.map(t=>{
       if(t.op!=='not')return condition(t);
       const label=mark(t,'״'+lex.term(t.call[1])+'״','identifier');
@@ -1062,7 +1157,7 @@ function realize(r,lex,plan,{conditionOnly=false,labelledTypes=new Set(),table=n
     });
     return form(x.op,[cue(intro(x.op)),' לעניין ',...sequence(topics,' ו'),':',...list(tests)],{topic:true});
   }
-  function point(x){
+  function point(x,standalone=x===tree,alternative=false){
     if(x.op==='across')return across(x);
     if(x.op==='applies')return form('applies',[
       cue('חלה החלופה'),' ״'+esc(x.label)+'״ של ',mark(x.target,explicit(x.target))
@@ -1077,9 +1172,9 @@ function realize(r,lex,plan,{conditionOnly=false,labelledTypes=new Set(),table=n
       }
       return form('not',[cue('התנאי הבא אינו מתקיים'),':',...list([point(x.body)])]);
     }
-    if(x.op==='compare')return comparison(x,refs,lex,aggregate,calendarDay);
+    if(x.op==='compare')return comparisonPhrase(x);
     if(x.parts){
-      const short=choice(x)??coordinated(x)??inline(x)??assertions(x);
+      const short=choice(x)??coordinated(x)??inline(x)??assertions(x,alternative);
       if(short)return short;
       const bare=y=>y.op==='not'&&y.call&&!word(y)?.verb&&!word(y)?.personNoun&&
         !word(y)?.negative&&!word(y)?.adjective&&!word(y)?.classNoun;
@@ -1097,8 +1192,8 @@ function realize(r,lex,plan,{conditionOnly=false,labelledTypes=new Set(),table=n
           return form('except',[required,cut===1?', ':' ',cue(lead),':',...list(x.parts.slice(cut).map(condition))]);
         }
       }
-      const items=x.parts.map(y=>point(y));
-      return commonTopic(x,items)??groupList(x.op,intro(x.op),items);
+      const items=x.parts.map(y=>point(y,false,x.op==='or'));
+      return commonTopic(x,items,standalone)??groupList(x.op,intro(x.op),items);
     }
     const inflected=assertion(x)??finite(x);
     if(inflected)return inflected;
@@ -1117,7 +1212,7 @@ function realize(r,lex,plan,{conditionOnly=false,labelledTypes=new Set(),table=n
           x.slots[slot]!==null||['duration','office'].includes(pattern.requests[i])||
           lex.proper(x.args[slot].sort,x.args[slot].value));
         const words=allowed&&fill(x,pattern);
-        return words?premise(x,words,'','','pattern'):spoken(x,true)??premise(x,explicit(x),'',cue(' אינו מתקיים'));
+        return words?premise(x,words,'','','pattern'):spoken(x,true,standalone)??premise(x,explicit(x),'',cue(' אינו מתקיים'));
       }
       if(args.length===1&&word(x)?.personNoun){
         const subject=args[0]==='אדם'?'האדם':args[0];
@@ -1125,7 +1220,7 @@ function realize(r,lex,plan,{conditionOnly=false,labelledTypes=new Set(),table=n
       }
       const words=pattern&&fill(x,pattern);
       if(words)return premise(x,words,'','','pattern');
-      const fallback=spoken(x,true);
+      const fallback=spoken(x,true,standalone);
       if(fallback)return fallback;
       if(bound)return premise(x,explicit(x),'',cue(' אינו מתקיים'));
       return about(x);
@@ -1294,11 +1389,13 @@ function realize(r,lex,plan,{conditionOnly=false,labelledTypes=new Set(),table=n
     if(tree.op==='compare'&&!clause.witnesses.length&&plan.bindings.every(b=>b.uses.length))
       return wrap(start,point(tree));
     const witnesses=refs.slice(r.roles.length,env.length);
-    const binder=witnesses.length?'יש '+join(witnesses.map((_,i)=>introduction(i+r.roles.length)),'ו')+
-      (witnesses.length===1?tree.parts&&witnesses[0]==='אדם'?' שלגביו ':relativeLink(r.roles.length):' כך ש'):'';
+    const binder=witnesses.length?'יש '+join(witnesses.map((_,i)=>introduction(i+r.roles.length)),'ו'):'';
+    const body=point(tree);
+    const [link,condition]=witnesses.length===1?relativeTest(tree,r.roles.length,body):
+      [witnesses.length?' כך ש':'',body];
     const contextOnly=r.roles.length===1&&types[0]==='מקרה'&&!separate.has(0)&&lex.statement(r.name);
     const accounted=lex.prose&&r.roles.every((_,i)=>bindings[i].uses.length);
-    return wrap((scope&&!conditionOnly&&!subject&&!contextOnly&&!accounted?'לעניין '+scope+', ':'')+start+binder,point(tree));
+    return wrap((scope&&!conditionOnly&&!subject&&!contextOnly&&!accounted?'לעניין '+scope+', ':'')+start+binder+link,condition);
   }
   if(conditionOnly)return wrap(point(tree));
   if(subject)return wrap('אם ',point(tree));

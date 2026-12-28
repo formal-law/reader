@@ -643,3 +643,35 @@ comparison of positions is preserved, since events on the same day
 can occur in either order. A whole-year cutoff requires a declared
 calendar supporting year offsets. The comparison and the addition
 remain individually inspectable.
+
+### Reading a condition in context
+
+In Hebrew prose mode an unrecognized name can be quoted as one test
+about the participants. In a list the introduction supplies the verb.
+After a quantifier the condition needs its own verb. A single time can
+follow the participants. A pair of people, repeated sorts and constants
+keep the ordered details unless a more specific grammatical frame fits.
+Quoting a name does not verify its meaning.
+
+A role label can supply the first mention, later definite mentions and
+agreement. For instance a field named “sender” may have the type
+“authority”. Agreement follows the displayed noun, while the signature
+and the inspector still use the type. A constant cannot introduce a
+role. In a property such as the purpose of a proceeding, a fixed value
+and the proceeding can appear in either argument order.
+
+Short conditions that must both hold can share one line inside a list
+of alternatives. Two short test names can share a topic if exactly the
+same bindings occupy the same positions. Both tests keep their links.
+Long participant lists and names that differ only by an extra qualifier
+stay on separate lines.
+
+A literal bound on a count can finish the introduction to a list before
+the individual tests appear. The renderer registers the comparisons in
+source order and places the list after the bound. Thus the comparison
+inside a list item and the comparison on the count have different
+inspector targets even if both use the same sign.
+
+Exercise these cases with `node register/check-prose.mjs`,
+`node register/check-introductions.mjs`, `node register/check-identities.mjs`
+and `node register/check-count-lists.mjs`.

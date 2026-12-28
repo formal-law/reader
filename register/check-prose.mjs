@@ -73,7 +73,7 @@ assert(!matchesClause(bad,rule.clauses[0]));
 const who=call('שנות_ותק',person,years);
 const different=['not',['equal',ref(person),ref(other)]];
 const checked=read([person,other,years],['and',who,['and',different,comparison]]);
-assert.match(checked.text,/שונה מ־/);
+assert.match(checked.text,/אדם p שונה מאדם q/);
 assert.match(checked.text,/מספר שנות הוותק/);
 const both=read([person,other,years],['and',who,['and',call('שנות_ותק',other,years),comparison]]);
 assert(!both.text.includes('מספר שנות הוותק'));
@@ -88,9 +88,9 @@ function topic(input,body,roles=[person]){
 }
 const facts=['תנאי_ראשון','תנאי_שני'].map(name=>({name,roles:[person]}));
 const cases=facts.map(f=>call(f.name,person));
-assert.match(topic(facts,['and',...cases]),/התנאים המצטברים:/);
+assert.match(topic(facts,['and',...cases]),/התנאים המצטברים לעניין אדם:/);
 assert.match(topic(facts,['or',...cases]),/די באחד מאלה:/);
-assert.doesNotMatch(topic(facts,['not',['and',...cases]]),/התנאים המצטברים:/);
+assert.doesNotMatch(topic(facts,['not',['and',...cases]]),/התנאים המצטברים/);
 assert.doesNotMatch(topic([{name:'עד_ארבעים',roles:[person]}],call('עד_ארבעים',person)),/האדם הוא עד/);
 const account=['a','חשבון'];
 const owner={name:'בעל',roles:[account,person]};
@@ -149,7 +149,7 @@ assert.match(until('≤').text,/ההליך לא הסתיים עד מועד הי�
 assert.match(until('≥',true).text,/ההליך לא הסתיים עד מועד הייחוס \(כולל\)/);
 assert.match(until('<').text,/ההליך לא הסתיים לפני מועד הייחוס/);
 assert.match(until('<',true).text,/ההליך לא הסתיים אחרי מועד הייחוס/);
-assert.match(until('≥').text,/ההליך לא הסתיים החל מ־מועד הייחוס/);
+assert.match(until('≥').text,/ההליך לא הסתיים החל ממועד הייחוס/);
 assert.equal(until('=').refs[0].implicit,undefined);
 assert.equal(until('≤').refs[0].implicit,1);
 const cutoff=until('≤');
@@ -493,3 +493,53 @@ console.log('Day conversion, shared alternatives, nested roles and strict and in
   assert.match(day(101,'≥').text,/כפול/);
 }
 console.log('Direct roles, nominal conditions, reflexive tests and ordered calendar factors passed.');
+
+// The topic is shared only within the two alternatives. A quoted 'or'
+// is part of a single condition. An unrelated participant or a negative
+// arm keeps the full list, as does a reversal of the same arguments.
+{
+  const sign='סימן_או_אות',note='פרט_משלים',marker='תנאי_מסגרת';
+  const inputs=[{name:sign,roles:[app,person]},{name:note,roles:[app,person]},
+    {name:marker,roles:[person]}];
+  const first=call(sign,app,person),second=call(note,app,person);
+  const packet=(last,who=[person,app])=>example(who,inputs,
+    ['and',call(marker,person),['or',first,last]]);
+  const together=packet(second);
+  assert.match(together.text,/לגבי הבקשה והאדם מתקיים לפחות אחד משני התנאים ״סימן או אות״ או ״פרט משלים״/u);
+  assert.deepEqual(together.refs.map(o=>o.identities),[[0],[1,0],[1,0]]);
+  assert.doesNotMatch(packet(call(note,app,other),[person,app,other]).text,/משני התנאים/u);
+  assert.doesNotMatch(packet(['not',second]).text,/משני התנאים/u);
+  assert(!matchesClause(together.plan,packet(['not',second]).clause));
+  const similar='סימן_או_אות_נוסף';
+  inputs.push({name:similar,roles:[app,person]});
+  assert.doesNotMatch(packet(call(similar,app,person)).text,/משני התנאים/u);
+  const separate=example([person,app],inputs,['and',call(marker,person),['not',second]]);
+  assert.match(separate.text,/התנאי ״פרט משלים״ אינו מתקיים לגבי הבקשה והאדם/u);
+  assert.deepEqual(separate.refs[1].mentions,['הבקשה','האדם']);
+}
+
+// The head of the Hebrew construct sets agreement, regardless of
+// argument position. A second variable cannot be read as a fixed value.
+{
+  const goal=['goal','מטרה'],literal=['value','תיעוד'],name='מטרת_ההליך';
+  const input={name,roles:[goal,proceeding]};
+  const property=['call',name,[literal,ref(proceeding)]];
+  const assigned=example([proceeding],[input],property);
+  assert.match(assigned.text,/מטרת ההליך היא ״תיעוד״/u);
+  assert.deepEqual(assigned.refs[0].mentions,['״תיעוד״','ההליך']);
+  assert.match(example([proceeding],[input],['not',property]).text,/מטרת ההליך אינה ״תיעוד״/u);
+  assert.doesNotMatch(example([proceeding,goal],[input],call(name,goal,proceeding)).text,/מטרת ההליך היא/u);
+}
+
+// In each arm one number goes with one year. Do not let the same
+// connective cross the boundary of a negated existential.
+{
+  const q=['q','מספר'];
+  const limit=(n,v)=>['compare','=',ref(v),amount(n)];
+  const clause=n=>['and',limit(2025+n,year),limit(n,q)];
+  const values=example([year,q],[],['or',clause(1),clause(2)],{countNouns:['שנה','מספר']});
+  assert.match(values.text,/השנה היא שנת 2026 וכן המספר הוא 1השנה היא שנת 2027 וכן המספר הוא 2/u);
+  const pair=['and',limit(2026,year),['equal',ref(q),amount(1)]];
+  const neither=example([year],[],['not',['some',...q,pair]],{countNouns:['שנה','מספר']});
+  assert.match(neither.text,/אין מספר כך שמתקיימים כל אלה/u);
+}
