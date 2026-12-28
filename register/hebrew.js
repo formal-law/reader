@@ -9,7 +9,7 @@ import {bounds,dateBound,dateRestriction,limits,literal,comparison} from './meas
 import {inflect,classify,identityWords,fieldForm} from './inflection.js';
 import {fieldNoun,quantityName} from './fields.js';
 import {form, html, matchesClause, cue} from './layout.js';
-import {participant,prose,eventWords,namedTest,roleLabel,roleNoun,timeNames,quantityNames,pluralNoun,valuePhrase,nominalFact,
+import {participant,prose,eventWords,namedTest,roleDescription,roleNoun,timeNames,quantityNames,pluralNoun,valuePhrase,nominalFact,
   officeDefinition,nominalLabel} from './prose.js';
 
 const spaced = s => s.replaceAll('_',' ').replace(/([א-ת])([0-9]{4})(?![0-9])/gu,'$1 $2');
@@ -112,8 +112,16 @@ function roleReference(r,lex,{variable,sort},types,labelled){
     const noun=lex.noun(sort,type,false);
     if(['m','f'].includes(noun?.agreement))return type+(noun.agreement==='f'?' זו':' זה');
   }
-  const title=lex.term(r.name)!==variable&&roleLabel(type,variable);
-  if(title&&!types.has(title))return 'ה'+(fieldNoun(title)?.afterPrefix??title);
+  const title=roleDescription(type,variable);
+  if(title&&![title.title,title.definite].some(t=>lex.term(r.name)===t||types.has(t)))
+    return title.definite;
+  // In a compound label, "or" and other connectors belong to the
+  // name. They must not read as an alternative in the enclosing rule.
+  if(labelled&&variable.includes('_')){
+    const label=variable.replaceAll('_',' ');
+    if(label.startsWith(type+' ')&&simple([label])&&!types.has(label))return label;
+    if(participant(lex,sort,type).actor)return type+' ('+label+')';
+  }
 }
 // The list after "regarding" names the heading fields, including those
 // not repeated in an individual condition. Never give these positions to
@@ -430,7 +438,7 @@ function realize(r,lex,plan,{conditionOnly=false,labelledTypes=new Set(),group,t
     const term=lex.term(x.call[1]);
     const declaration=lex.lookup(x.call[1]);
     const words=!word(x)&&prose(term,args,x.op==='not',declaration)||
-      allowNames&&namedTest(term,args,x.op==='not',standalone);
+      allowNames&&namedTest(term,args,x.op==='not',standalone,declaration?.roles);
     return words?premise(x,atCutoff(declaration,args,words),'','',words.kind):null;
   }
   // An ordered subset has no repeated sorts or constants. Name the

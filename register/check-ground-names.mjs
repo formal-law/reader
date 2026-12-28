@@ -3,6 +3,7 @@
 import assert from 'node:assert/strict';
 import {definition,lexicon,groundSentences,sentence} from './hebrew.js';
 import {matchesClause} from './layout.js';
+import {roleDescription,participant} from './prose.js';
 
 const ref=([name])=>['role',name], value=x=>['value',x];
 const test=(...fields)=>['call','בדיקת_מסמכים',fields.map(ref)];
@@ -44,6 +45,22 @@ assert.deepEqual(direction.calls.map(c=>c.mentions),[['השולח','הנמען']
 const extra=['ג','שולח'];
 const collision=read([sender,recipient],[clause(test(sender,recipient)),clause(['and',test(recipient,sender),['equal',ref(extra),value('רשום')]],extra)],[sender,recipient]);
 assert.match(collision.lead,/רשות שולח/u);
+// In a construct chain only the complement takes the article. A
+// possible addressee must remain possible after a preposition as well.
+const syntax=lexicon({inputs:[],relations:[]},{prose:true});
+for(const [bare,definite,after] of [
+  ['בעל_היתר','בעל ההיתר','לבעל ההיתר'],
+  ['מוסר_ההודעה','מוסר ההודעה','למוסר ההודעה'],
+  ['נמען_אפשרי','הנמען האפשרי','לנמען האפשרי']
+]){
+  const r=roleDescription('אדם',bare);
+  assert.equal(r.definite,definite);
+  assert.equal(participant(syntax,'אדם',definite).prep('ל'),after);
+  assert.equal(roleDescription('טופס',bare),null);
+}
+const applicant=['מבקש','אדם'],other=['בן_זוג_או_הורה','אדם'];
+const scoped=read([applicant,other],[clause(test(applicant,other))],[applicant,other]);
+assert.match(scoped.text,/אדם \(בן זוג או הורה\)/u);
 
 // A neutral field with no lexical agreement is still a complete test.
 // The quoted alternative contains its own "or" and stays on two lines.

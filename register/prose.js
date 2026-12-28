@@ -130,22 +130,48 @@ const roleNames=set(`עובד מעסיק מנהל מבקש מוכר קונה מ�
   מציע מוסר נציג הורה ילד נפגע נהג מפקח פונה לקוח ספק עוסק עמית משקיע מטפל מעביד שוטר קצין נשיא מפעיל
   שופט שר בעלים רופא מבוטח בנק ועדה שלוח לווה מלווה מועמד רשם סוכן קבלן עד ממונה צרכן`);
 
-// A descriptive field name can identify a participant; a variable letter
-// or the type of a different participant cannot. Never merge two names.
-export function roleLabel(type,variable){
-  if((people.has(type)||actors.has(type))&&roleNames.has(variable)&&variable!==type)return variable;
-  return null;
-}
-
 // The grammatical head is the displayed role. An authority (f.) may
 // be identified as the sender (m.) or as the committee (f.).
-const titles=new Map([...roleNames].map(title=>{
+const titles=new Map(),roleForms=new Map();
+function addRole(title,definite,afterPrefix,agreement){
+  const entry={title,definite,afterPrefix,agreement};
+  roleForms.set(title,entry);
+  titles.set(definite,entry);
+}
+for(const title of roleNames){
   const afterPrefix=title==='ועדה'?'וועדה':title;
-  return ['ה'+afterPrefix,{title,afterPrefix,agreement:feminine.has(title)?'f':'m'}];
-}));
+  addRole(title,'ה'+afterPrefix,afterPrefix,feminine.has(title)?'f':'m');
+}
+
+// A construct chain takes its article on the complement, even after
+// a preposition. Do not strip ה from a word of unknown morphology.
+const complements=set(`הודעה בקשה הסכמה אישור מסמך רישיון היתר תפקיד משרה זוג שם דיווח צו`);
+for(const head of set('בן בעל נושא מגיש מוסר מקבל נותן חותם מחזיק')){
+  for(const tail of complements){
+    const title=head+' '+tail,definite=head+' ה'+tail;
+    addRole(title,definite,definite,'m');
+    roleForms.set(definite,roleForms.get(title));
+  }
+}
+// Never drop the qualification from a prospective or possible role.
+for(const head of set('הורה מבקש נמען מגיש מקבל מנפיק מבצע בוחן דורש נציג שולח נותן')){
+  for(const modifier of set('אפשרי מוצע מיועד נבדק')){
+    const afterPrefix=head+' ה'+modifier;
+    addRole(head+' '+modifier,'ה'+afterPrefix,afterPrefix,'m');
+  }
+}
+
+export function roleDescription(type,variable){
+  if(!people.has(type)&&!actors.has(type))return null;
+  const entry=roleForms.get(variable.replaceAll('_',' '));
+  return entry&&entry.title!==type?entry:null;
+}
+export function roleLabel(type,variable){
+  return roleDescription(type,variable)?.title??null;
+}
 export function roleNoun(type,text){
   const entry=titles.get(text);
-  return entry&&roleLabel(type,entry.title)?entry:null;
+  return entry?roleDescription(type,entry.title):null;
 }
 
 export function participant(lex,sort,label,constant=false){
@@ -739,10 +765,39 @@ export function eventWords(term,args,position,deny,range=false){
   return {parts,separator:'',implicit:position};
 }
 
+// An explicit field label names a slot of this test. It should not
+// assert a person's capacity, particularly inside a negative condition.
+// Keep these extra terms out of the lexicon of grammatical subjects.
+const positionNames=set(`מאשר מעביר נעבר מסמיך ממנה מתמנה מסלקה תאגיד מבטח מטופל מיוצג מודיע
+  שולט נשלט שליח סוחר פקיד מוביל חוכר מחזיק סניגור מורשה חוקר חשוד נאשם דורש נבדק`);
+function labelledPositions(args,roles){
+  if(!roles||roles.length!==args.length)return;
+  const index=new Map();
+  for(const p of args){
+    if(!p.actor)continue;
+    if(!index.has(p.sort))index.set(p.sort,[]);
+    index.get(p.sort).push(p);
+  }
+  const labels=new Map();
+  for(const group of index.values()){
+    if(group.length<2||group.some(p=>p.constant||roles[p.position][1]!==p.sort))continue;
+    if(!group.some(p=>/ [א-ת]׳$/u.test(p.definite)))continue;
+    const names=group.map(p=>roles[p.position][0]);
+    if(new Set(names).size!==group.length||
+      names.some(n=>!roleNames.has(n)&&!positionNames.has(n)))continue;
+    for(const [i,p] of group.entries()){
+      const field=names[i];
+      if(p.definite==='ה'+field||p.definite===p.type+' '+field)continue;
+      labels.set(p.position,field);
+    }
+  }
+  return labels;
+}
+
 // If there is no valency for this relation, preserve its name as a named
 // test, with its participants in declaration order. In particular never
 // promote the first of two people to the agent of a verb here.
-export function namedTest(term,arguments_,deny,standalone){
+export function namedTest(term,arguments_,deny,standalone,roles){
   const args=arguments_.map((a,position)=>({...a,position}));
   const name='״'+term+'״';
   // Unknown labels are still references. Where all fields are explicit
@@ -766,7 +821,12 @@ export function namedTest(term,arguments_,deny,standalone){
   const parts=timed?[label,...adverb(time)]:[label];
   const details=timed?topics:args;
   if(!details.length)return words(parts,'identifier');
-  return {...words([...parts,' · ',...enumerate(details,'')],'identifier'),detailFrom:parts.length};
+  const labels=labelledPositions(details,roles);
+  const list=enumerate(details,'').flatMap(p=>{
+    const label=labels?.get(p.position);
+    return label?[label+' – ',p]:[p];
+  });
+  return {...words([...parts,' · ',...list],'identifier'),detailFrom:parts.length};
 }
 
 // Use a reference date consistently across the heading and its subordinate
